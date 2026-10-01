@@ -17,7 +17,7 @@ final class Summarizer {
     # <a specific one-line title for this meeting, at most ten words, describing its actual subject>
 
     ### Decisions
-    - one bullet per decision that was actually made; write "- None recorded" if there were none
+    - one bullet per decision: anything the participants agreed on, settled or chose during the meeting, including choices of approach, scope, format, dates and who does what. A sentence like "we agreed to", "let's go with", "on part sur" or "on fait comme ça" marks a decision. Write "- None recorded" only if nothing at all was settled.
 
     ### Actions
     - [ ] Owner — the action, concrete and short. The owner is a person's name. "Them" is a placeholder for unidentified participants, not a name: use the real name when the conversation makes it clear who it is, otherwise omit the owner and the dash.
@@ -62,7 +62,7 @@ final class Summarizer {
         ### Key points
         - ...
 
-        Remove duplicates. Keep every distinct decision and action that appears in any part; a decision listed in one part is a decision of the meeting. Write everything in one language, the one most of the parts use.
+        Remove duplicates. Keep every distinct decision and action that appears in any part; a decision listed in one part is a decision of the meeting. Anything the participants agreed on or settled counts as a decision, even if it was only mentioned under key points. Write everything in one language, the one most of the parts use.
 
         """ + header + partials.enumerated().map { "Part \($0.offset + 1):\n\($0.element)" }.joined(separator: "\n\n")
         var merged = Summarizer.cleanup(try run(merge))
@@ -241,7 +241,7 @@ final class Summarizer {
             }
             out.append(line)
         }
-        var body = out.joined(separator: "\n")
+        var body = out.map { $0.replacingOccurrences(of: "[ \\t]+$", with: "", options: .regularExpression) }.joined(separator: "\n")
         body = body.replacingOccurrences(of: "\n{3,}", with: "\n\n", options: .regularExpression)
         body = body.trimmingCharacters(in: .whitespacesAndNewlines)
         return Result(title: title, body: body)
