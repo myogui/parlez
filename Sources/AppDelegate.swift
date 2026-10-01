@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         try? FileManager.default.createDirectory(at: config.recordingsURL, withIntermediateDirectories: true)
         try? FileManager.default.createDirectory(at: config.notesURL, withIntermediateDirectories: true)
 
+        SpeakerNamingPanel.installEditMenu()
         buildMenu()
         pipeline = Pipeline(config: config)
         pipeline.onProgress = { [weak self] s, text in self?.pipelineStatus = text; self?.refreshMenu() }

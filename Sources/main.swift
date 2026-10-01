@@ -14,6 +14,7 @@ func usage() -> Never {
       Parley --transcribe <file.wav>   transcribe any wav
       Parley --process <folder>        redo everything from the audio
       Parley --summarize <folder>      redo just the summary
+      Parley --identify <folder>       redo speaker identification and the summary
       Parley --overlay [seconds]       preview the recording capsule
     """)
     exit(2)
@@ -190,6 +191,35 @@ case "--process":
 case "--summarize":
     guard args.count > 1 else { usage() }
     runPipeline(loadSession(args[1]), summaryOnly: true)
+
+case "--identify":
+    // Re-run speaker identification and the summary from the saved transcript, with the naming panel.
+    guard args.count > 1 else { usage() }
+    let session = loadSession(args[1])
+    guard session.loadSegments() != nil else { print("No segments.json in that folder; run --process first"); exit(1) }
+    session.summary = nil
+    session.state = .transcribed
+    session.save()
+    let app = NSApplication.shared
+    app.setActivationPolicy(.regular)
+    let config = Config.load()
+    let pipeline = Pipeline(config: config)
+    var namingPanel: SpeakerNamingPanel?
+    pipeline.onProgress = { _, text in print("  \(text)") }
+    pipeline.speakerNamer = { s, result, done in
+        print("  \(result.unknown.count) unknown voice(s); name them in the panel")
+        let panel = SpeakerNamingPanel()
+        namingPanel = panel
+        panel.present(session: s, result: result, knownNames: pipeline.store.names) { names in namingPanel = nil; done(names) }
+    }
+    pipeline.onFinished = { s in
+        print("State: \(s.state.rawValue)")
+        if let n = s.notePath { print("Note:  \(n)") }
+        if let e = s.error { print("Error: \(e)") }
+        exit(s.state == .done ? 0 : 1)
+    }
+    pipeline.process(session, fromScratch: false)
+    app.run()
 
 case "--overlay":
     let seconds = args.count > 1 ? Double(args[1]) ?? 10 : 10
