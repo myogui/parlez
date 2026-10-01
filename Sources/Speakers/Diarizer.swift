@@ -24,6 +24,8 @@ enum Diarizer {
 
     static func identify(callSegments: [Segment], wav: String, config: SpeakersConfig, store: VoiceprintStore) -> DiarizationResult {
         var segs = callSegments
+        // Start clean: a rerun must not inherit clusters or names from an earlier pass.
+        for i in segs.indices { segs[i].cluster = nil; segs[i].speaker = unsplitName }
         guard config.enabled, !config.embedderCommand.isEmpty, !segs.isEmpty else {
             for i in segs.indices { segs[i].speaker = unsplitName; segs[i].cluster = nil }
             return DiarizationResult(segments: segs, unknown: [])
