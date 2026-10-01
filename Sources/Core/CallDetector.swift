@@ -1,0 +1,131 @@
+import Foundation
+import AppKit
+
+/// Decides when a call starts and ends from three signals, none needing a permission:
+///  1. CoreAudio says some input device is running.
+///  2. NSWorkspace says a known meeting app is running.
+///  3. IOKit lists a power assertion named like "... Call in progress".
+/// 1 and 2 together, held for debounceSeconds, is the ordinary path. 3 alone is enough.
+final class CallDetector {
+    struct DetectedCall {
+        var app: WatchedApp
+        var pid: pid_t
+        var reason: String
+    }
+
+    var config: Config
+    var onCallDetected: ((DetectedCall) -> Void)?
+    var onCallEnded: (() -> Void)?
+    /// Human-readable status for the menu.
+    private(set) var status = "Idle"
+
+    private let watcher: AudioWatcher
+    private var timer: Timer?
+    private var candidateSince: Date?
+    private var candidate: DetectedCall?
+    private var activeCall: DetectedCall?
+    private var absentSince: Date?
+    private var cooldownUntil: Date?
+    private var suspended = false
+
+    init(config: Config) {
+        self.config = config
+        self.watcher = AudioWatcher(ignoredSubstrings: config.ignoredInputDeviceSubstrings)
+    }
+
+    func start() {
+        watcher.onChange = { [weak self] in DispatchQueue.main.async { self?.evaluate() } }
+        watcher.start()
+        timer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in self?.evaluate() }
+        evaluate()
+    }
+
+    /// The user declined this call; stay quiet for a while.
+    func snooze() {
+        cooldownUntil = Date().addingTimeInterval(config.cooldownMinutes * 60)
+        candidateSince = nil; candidate = nil
+        status = "Snoozed until \(formatTime(cooldownUntil!))"
+    }
+
+    /// Called while a recording is running: detection then only watches for the end.
+    func markCallActive(_ call: DetectedCall) { activeCall = call; absentSince = nil }
+    func markCallInactive() { activeCall = nil; absentSince = nil; candidateSince = nil; candidate = nil }
+
+    // MARK: Evaluation
+
+    func currentSignals() -> (inputRunning: Bool, inputs: [String], apps: [(WatchedApp, pid_t)], callAssertions: [(pid: pid_t, app: NSRunningApplication?, name: String)]) {
+        let input = watcher.anyInputRunning()
+        let running = NSWorkspace.shared.runningApplications
+        var apps: [(WatchedApp, pid_t)] = []
+        for w in config.activeWatchedApps {
+            if let r = running.first(where: { $0.bundleIdentifier == w.bundleID }) { apps.append((w, r.processIdentifier)) }
+        }
+        let calls = PowerAssertions.callAssertions(PowerAssertions.snapshot())
+        return (input.running, input.names, apps, calls)
+    }
+
+    private func evaluate() {
+        let s = currentSignals()
+        var detected: DetectedCall?
+
+        // Signal 3 alone.
+        for c in s.callAssertions {
+            let bundle = c.app?.bundleIdentifier ?? ""
+            let app = config.activeWatchedApps.first(where: { bundle.hasPrefix($0.bundleID) })
+                ?? WatchedApp(name: c.app?.localizedName ?? PowerAssertions.processName(c.pid), bundleID: bundle)
+            detected = DetectedCall(app: app, pid: c.pid, reason: "assertion '\(c.name)'")
+            break
+        }
+        // Signals 1 + 2.
+        if detected == nil, s.inputRunning, let (app, pid) = s.apps.first {
+            // Prefer the watched app that coreaudiod says owns an audio context.
+            let audioPIDs = PowerAssertions.audioClientPIDs(PowerAssertions.snapshot())
+            let owning = s.apps.first(where: { audioPIDs.contains($0.1) }) ?? (app, pid)
+            detected = DetectedCall(app: owning.0, pid: owning.1, reason: "input \(s.inputs.joined(separator: ", ")) + \(owning.0.name)")
+        }
+
+        if let active = activeCall {
+            // Only watch for the end: the app gone, or no audio and no assertion.
+            let appStillRunning = NSRunningApplication(processIdentifier: active.pid) != nil
+                || s.apps.contains(where: { $0.0.bundleID == active.app.bundleID })
+            let stillLive = appStillRunning && (s.inputRunning || !s.callAssertions.isEmpty)
+            if stillLive { absentSince = nil; status = "Recording \(active.app.name)" }
+            else {
+                if absentSince == nil { absentSince = Date() }
+                if Date().timeIntervalSince(absentSince!) >= config.callEndSeconds {
+                    Log.info("Call ended: app running=\(appStillRunning) input=\(s.inputRunning) assertions=\(s.callAssertions.count)")
+                    absentSince = nil
+                    onCallEnded?()
+                }
+            }
+            return
+        }
+
+        if let until = cooldownUntil {
+            if Date() < until {
+                if detected == nil { cooldownUntil = nil; status = "Idle" } // call ended, cooldown over
+                return
+            }
+            cooldownUntil = nil
+        }
+
+        guard let d = detected else {
+            candidateSince = nil; candidate = nil
+            status = s.apps.isEmpty ? "Idle" : "Watching \(s.apps.map { $0.0.name }.joined(separator: ", "))"
+            return
+        }
+        let needed = d.reason.hasPrefix("assertion") ? min(2.0, config.debounceSeconds) : config.debounceSeconds
+        if candidateSince == nil || candidate?.app.bundleID != d.app.bundleID { candidateSince = Date(); candidate = d }
+        let held = Date().timeIntervalSince(candidateSince!)
+        status = "Possible call in \(d.app.name) (\(Int(held))s)"
+        if held >= needed {
+            Log.info("Call detected: \(d.app.name) pid \(d.pid) via \(d.reason)")
+            candidateSince = nil; candidate = nil
+            onCallDetected?(d)
+        }
+    }
+
+    private func formatTime(_ d: Date) -> String {
+        let f = DateFormatter(); f.timeStyle = .short; return f.string(from: d)
+    }
+}

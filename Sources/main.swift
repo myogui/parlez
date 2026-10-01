@@ -1,0 +1,210 @@
+import AppKit
+import Foundation
+
+/// Entry point. With no arguments: the menu bar app. Otherwise one of the CLI modes.
+let args = Array(CommandLine.arguments.dropFirst())
+
+func usage() -> Never {
+    print("""
+    Parley — local meeting recorder
+
+      Parley                           menu bar app
+      Parley --selftest [seconds]      record both tracks briefly, report peak levels
+      Parley --taptest <file.wav>      play a file through afplay, tap it, compare
+      Parley --transcribe <file.wav>   transcribe any wav
+      Parley --process <folder>        redo everything from the audio
+      Parley --summarize <folder>      redo just the summary
+      Parley --overlay [seconds]       preview the recording capsule
+    """)
+    exit(2)
+}
+
+func waitUntil(_ done: () -> Bool, timeout: Double) -> Bool {
+    let deadline = Date().addingTimeInterval(timeout)
+    while !done() {
+        RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.1))
+        if Date() > deadline { return false }
+    }
+    return true
+}
+
+/// Seconds of audio above an amplitude threshold. Measures how much audible sound came through, which
+/// is what a capture running fast or slow changes while the padded length stays the same.
+func audibleSeconds(_ samples: [Float], threshold: Float = 0.01) -> Double {
+    let frame = 320
+    var frames = 0
+    var i = 0
+    while i + frame <= samples.count {
+        var peak: Float = 0
+        for k in i..<(i + frame) { let a = abs(samples[k]); if a > peak { peak = a } }
+        if peak > threshold { frames += 1 }
+        i += frame
+    }
+    return Double(frames) * Double(frame) / kTargetSampleRate
+}
+
+func loadSession(_ folder: String) -> Session {
+    let url = URL(fileURLWithPath: folder.expandingTilde, isDirectory: true)
+    if let s = Session.load(directory: url) { return s }
+    // A bare folder with mic.wav and call.wav. Folder names look like "yyyy-MM-dd HH-mm App".
+    let name = url.lastPathComponent
+    var appName = name
+    var started = (try? FileManager.default.attributesOfItem(atPath: url.appendingPathComponent("mic.wav").path)[.creationDate] as? Date) ?? Date()
+    let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH-mm"; f.locale = Locale(identifier: "en_US_POSIX")
+    if name.count > 17, let d = f.date(from: String(name.prefix(16))) {
+        started = d
+        appName = String(name.dropFirst(17)).trimmingCharacters(in: .whitespaces)
+    }
+    let s = Session(appName: appName, bundleID: "", recordingsRoot: FileManager.default.temporaryDirectory, startedAt: started)
+    try? FileManager.default.removeItem(at: s.directoryURL)
+    s.id = name
+    s.directory = url.path; s.micPath = url.appendingPathComponent("mic.wav").path; s.callPath = url.appendingPathComponent("call.wav").path
+    s.state = .recorded
+    return s
+}
+
+func runPipeline(_ session: Session, summaryOnly: Bool) {
+    let config = Config.load()
+    let pipeline = Pipeline(config: config)
+    var finished = false
+    pipeline.onProgress = { _, text in print("  \(text)") }
+    pipeline.onFinished = { _ in finished = true }
+    if summaryOnly { pipeline.summarizeOnly(session) } else { pipeline.process(session, fromScratch: true) }
+    _ = waitUntil({ finished }, timeout: 4 * 3600)
+    print("State: \(session.state.rawValue)")
+    if let n = session.notePath { print("Note:  \(n)") }
+    if let e = session.error { print("Error: \(e)") }
+    exit(session.state == .done ? 0 : 1)
+}
+
+func selfTest(seconds: Double) {
+    let config = Config.load()
+    var permission: Bool?
+    MicRecorder.requestPermission { permission = $0 }
+    _ = waitUntil({ permission != nil }, timeout: 120)
+    print("Microphone permission: \(permission == true ? "granted" : "DENIED (grant it to this terminal in System Settings > Privacy > Microphone)")")
+    let detector = CallDetector(config: config)
+    let signals = detector.currentSignals()
+    print("Input running: \(signals.inputRunning) \(signals.inputs)")
+    print("Watched apps running: \(signals.apps.map { "\($0.0.name) (\($0.1))" })")
+    print("Call assertions: \(signals.callAssertions.map { $0.name })")
+    let bundle = signals.apps.first?.0.bundleID ?? ""
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("parley-selftest-\(UUID().uuidString)")
+    try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let session = Session(appName: signals.apps.first?.0.name ?? "Selftest", bundleID: bundle, recordingsRoot: dir)
+    print("Recording \(Int(seconds))s to \(session.directory) (tap over '\(bundle.isEmpty ? "nothing: no watched app running" : bundle)')")
+    let recorder = Recorder()
+    recorder.onEvent = { print("  event: \($0)") }
+    try! recorder.start(session: session)
+    let start = Date()
+    var lastPrint = 0
+    _ = waitUntil({
+        let e = Int(Date().timeIntervalSince(start))
+        if e != lastPrint { lastPrint = e; print(String(format: "  %2ds  you %.2f  them %.2f", e, recorder.mic.meter.level, recorder.tap.meter.level)) }
+        return Date().timeIntervalSince(start) >= seconds
+    }, timeout: seconds + 5)
+    var done = false
+    recorder.stop { _ in done = true }
+    _ = waitUntil({ done }, timeout: 15)
+    let mic = (try? WavReader.read(session.micPath)) ?? []
+    let call = (try? WavReader.read(session.callPath)) ?? []
+    print(String(format: "mic.wav  %.1fs  peak %.3f  audible %.1fs  device changes %d", Double(mic.count) / kTargetSampleRate, recorder.mic.meter.overallPeak, audibleSeconds(mic), recorder.mic.deviceChanges))
+    print(String(format: "call.wav %.1fs  peak %.3f  audible %.1fs  rate %.0f Hz  rebuilds %d  dropped %d", Double(call.count) / kTargetSampleRate, recorder.tap.meter.overallPeak, audibleSeconds(call), recorder.tap.measuredRate, recorder.tap.rebuilds, recorder.tap.droppedFrames))
+    print("Files kept in \(session.directory)")
+    exit(0)
+}
+
+/// Plays a file through afplay, taps afplay, and compares audible seconds in versus out.
+func tapTest(file: String) {
+    let path = file.expandingTilde
+    guard let source = try? WavReader.read(path) else { print("Cannot read \(path)"); exit(1) }
+    let sourceSeconds = Double(source.count) / kTargetSampleRate
+    let sourceAudible = audibleSeconds(source)
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("parley-taptest-\(UUID().uuidString)")
+    try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let outURL = dir.appendingPathComponent("tap.wav")
+
+    let player = Process()
+    player.executableURL = URL(fileURLWithPath: "/usr/bin/afplay")
+    player.arguments = [path]
+    // afplay has no bundle id; the recorder matches it through the PID.
+    let tap = ProcessTapRecorder()
+    tap.onEvent = { print("  event: \($0)") }
+    try! player.run()
+    // Give CoreAudio a moment to register the process object, then tap it by pid.
+    Thread.sleep(forTimeInterval: 0.3)
+    try! tap.start(url: outURL, bundleID: "pid:\(player.processIdentifier)", startRef: Date())
+    print(String(format: "Playing %.1fs (%.1fs audible) via afplay pid %d", sourceSeconds, sourceAudible, player.processIdentifier))
+    let start = Date()
+    _ = waitUntil({ !player.isRunning || Date().timeIntervalSince(start) > sourceSeconds + 10 }, timeout: sourceSeconds + 15)
+    Thread.sleep(forTimeInterval: 0.5)
+    var done = false
+    tap.stop { done = true }
+    _ = waitUntil({ done }, timeout: 15)
+    let captured = (try? WavReader.read(outURL.path)) ?? []
+    let capSeconds = Double(captured.count) / kTargetSampleRate
+    let capAudible = audibleSeconds(captured)
+    let ratio = sourceAudible > 0 ? capAudible / sourceAudible : 0
+    print(String(format: "Captured %.1fs, audible %.1fs. Audible ratio %.2f (healthy > 0.90). Rate %.0f Hz, rebuilds %d, dropped %d, padded %.1fs",
+                 capSeconds, capAudible, ratio, tap.measuredRate, tap.rebuilds, tap.droppedFrames, tap.paddedSeconds))
+    print("Capture: \(outURL.path)")
+    exit(ratio > 0.9 ? 0 : 1)
+}
+
+switch args.first {
+case nil:
+    let app = NSApplication.shared
+    let delegate = AppDelegate()
+    app.delegate = delegate
+    app.setActivationPolicy(.accessory)
+    app.run()
+
+case "--selftest":
+    selfTest(seconds: args.count > 1 ? Double(args[1]) ?? 10 : 10)
+
+case "--taptest":
+    guard args.count > 1 else { usage() }
+    tapTest(file: args[1])
+
+case "--transcribe":
+    guard args.count > 1 else { usage() }
+    let config = Config.load()
+    do {
+        let samples = try WavReader.read(args[1].expandingTilde)
+        print(String(format: "Read %.1fs. Loading model…", Double(samples.count) / kTargetSampleRate))
+        let model = try WhisperModel(modelPath: config.resolvedModelPath)
+        let t0 = Date()
+        let raw = model.transcribe(samples, config: config.whisper) { p in
+            FileHandle.standardError.write("\r  \(Int(p * 100))%".data(using: .utf8)!)
+        }
+        FileHandle.standardError.write("\n".data(using: .utf8)!)
+        let segs = TranscriptFilter.clean(raw, minDuration: config.whisper.minSegmentDuration)
+        for s in segs { print("[\(formatClock(s.start)) → \(formatClock(s.end))] (\(s.language)) \(s.text)") }
+        print(String(format: "%d segments in %.1fs (%.1fx realtime)", segs.count, Date().timeIntervalSince(t0), Double(samples.count) / kTargetSampleRate / max(0.01, Date().timeIntervalSince(t0))))
+    } catch { print("Error: \(error.localizedDescription)"); exit(1) }
+
+case "--process":
+    guard args.count > 1 else { usage() }
+    runPipeline(loadSession(args[1]), summaryOnly: false)
+
+case "--summarize":
+    guard args.count > 1 else { usage() }
+    runPipeline(loadSession(args[1]), summaryOnly: true)
+
+case "--overlay":
+    let seconds = args.count > 1 ? Double(args[1]) ?? 10 : 10
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    let overlay = RecordingOverlay()
+    let start = Date()
+    var phase: Float = 0
+    overlay.elapsed = { Date().timeIntervalSince(start) }
+    overlay.levels = { phase += 0.3; return (abs(sin(phase)) * 0.8, abs(cos(phase * 0.7)) * 0.6) }
+    overlay.onStop = { exit(0) }
+    overlay.show()
+    _ = waitUntil({ Date().timeIntervalSince(start) >= seconds }, timeout: seconds + 1)
+    overlay.hide()
+
+default:
+    usage()
+}
