@@ -20,12 +20,13 @@ final class Summarizer {
     - one bullet per decision that was actually made; write "- None recorded" if there were none
 
     ### Actions
-    - [ ] Owner — the action, concrete and short (use the speaker's name as owner; if nobody owns it, omit the owner and the dash)
+    - [ ] Owner — the action, concrete and short. The owner is a person's name. "Them" is a placeholder for unidentified participants, not a name: use the real name when the conversation makes it clear who it is, otherwise omit the owner and the dash.
 
     ### Key points
     - 3 to 8 bullets covering what was discussed, including numbers, dates and names mentioned
 
     Do not invent content that is not in the transcript. Do not add sections. Do not repeat these instructions.
+    Write everything in one language, the one the meeting was mostly held in.
 
     Transcript:
     """
@@ -61,10 +62,53 @@ final class Summarizer {
         ### Key points
         - ...
 
-        Remove duplicates, keep every distinct decision and action.
+        Remove duplicates. Keep every distinct decision and action that appears in any part; a decision listed in one part is a decision of the meeting. Write everything in one language, the one most of the parts use.
 
         """ + header + partials.enumerated().map { "Part \($0.offset + 1):\n\($0.element)" }.joined(separator: "\n\n")
-        return Summarizer.cleanup(try run(merge))
+        var merged = Summarizer.cleanup(try run(merge))
+        // The merge step tends to drop decisions the parts found. Put them back, deduplicated.
+        if Summarizer.bullets(in: merged.body, section: "Decisions").isEmpty {
+            var seen = Set<String>(), union: [String] = []
+            for p in partials { for b in Summarizer.bullets(in: p, section: "Decisions") {
+                let k = TranscriptFilter.normalise(b); if !k.isEmpty, !seen.contains(k) { seen.insert(k); union.append(b) }
+            } }
+            if !union.isEmpty {
+                merged.body = Summarizer.replaceSection(in: merged.body, section: "Decisions", bullets: Array(union.prefix(12)))
+                Log.info("Summarizer: restored \(min(12, union.count)) decisions from the parts")
+            }
+        }
+        return merged
+    }
+
+    /// Bullets under "### <section>", excluding "None recorded" placeholders.
+    static func bullets(in body: String, section: String) -> [String] {
+        var out: [String] = [], inside = false
+        for line in body.components(separatedBy: "\n") {
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if t.hasPrefix("#") { inside = t.lowercased().hasSuffix(section.lowercased()); continue }
+            guard inside, t.hasPrefix("- ") else { continue }
+            let text = String(t.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+            if text.lowercased().hasPrefix("none") || text.lowercased().hasPrefix("aucune") { continue }
+            out.append(text)
+        }
+        return out
+    }
+
+    static func replaceSection(in body: String, section: String, bullets: [String]) -> String {
+        var out: [String] = [], inside = false, done = false
+        for line in body.components(separatedBy: "\n") {
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if t.hasPrefix("#") {
+                if inside { inside = false }
+                out.append(line)
+                if !done, t.lowercased().hasSuffix(section.lowercased()) { inside = true; done = true; out += bullets.map { "- " + $0 } }
+                continue
+            }
+            if inside { continue }
+            out.append(line)
+        }
+        if !done { out.append("### \(section)"); out += bullets.map { "- " + $0 } }
+        return out.joined(separator: "\n")
     }
 
     // MARK: Backends
@@ -155,6 +199,7 @@ final class Summarizer {
         s = s.replacingOccurrences(of: "(?s)<think>.*?</think>", with: "", options: .regularExpression)
         s = s.replacingOccurrences(of: "(?s)<think>.*$", with: "", options: .regularExpression)
         s = s.replacingOccurrences(of: "(?m)^```[a-zA-Z]*\\s*$", with: "", options: .regularExpression)
+        s = s.replacingOccurrences(of: "\\[\\s*\\n\\s*\\]", with: "[ ]", options: .regularExpression)   // a line break inside a checkbox
         s = s.trimmingCharacters(in: .whitespacesAndNewlines)
 
         var title: String?
@@ -187,6 +232,8 @@ final class Summarizer {
             line = line.replacingOccurrences(of: "^(\\s*)[-*]\\s*\\[\\s(?!\\])", with: "$1- [ ] ", options: .regularExpression)
             line = line.replacingOccurrences(of: "^(\\s*)[-*]\\s*\\[[xX]\\]\\s*", with: "$1- [x] ", options: .regularExpression)
             // Owners: "(Unassigned)" after a real owner, and "None —" where no owner exists.
+            line = line.replacingOccurrences(of: "\\[\\[\\s*\\]", with: "[ ]", options: .regularExpression)
+            line = line.replacingOccurrences(of: "^(\\s*)- \\[ \\](\\s*\\[\\s*\\])+\\s*", with: "$1- [ ] ", options: .regularExpression)
             if line.contains("- [ ]") {
                 line = line.replacingOccurrences(of: "\\s*\\((Unassigned|unassigned|No owner|TBD)\\)", with: "", options: .regularExpression)
                 line = line.replacingOccurrences(of: "- \\[ \\]\\s*(None|Unassigned|N/A|Nobody|No owner|TBD|Unknown)\\s*[—–-]+\\s*", with: "- [ ] ", options: .regularExpression)
