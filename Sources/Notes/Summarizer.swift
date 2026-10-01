@@ -62,7 +62,7 @@ final class Summarizer {
         ### Key points
         - ...
 
-        Remove duplicates. Keep every distinct decision and action that appears in any part; a decision listed in one part is a decision of the meeting. Anything the participants agreed on or settled counts as a decision, even if it was only mentioned under key points. Write everything in one language, the one most of the parts use.
+        Remove duplicates. Keep every distinct decision and action that appears in any part; a decision listed in one part is a decision of the meeting. Anything the participants agreed on or settled counts as a decision, even if it was only mentioned under key points. Write everything in one language, the one most of the parts use; translate any bullet written in another language rather than copying it.
 
         """ + header + partials.enumerated().map { "Part \($0.offset + 1):\n\($0.element)" }.joined(separator: "\n\n")
         var merged = Summarizer.cleanup(try run(merge))
@@ -211,6 +211,8 @@ final class Summarizer {
                 t = t.replacingOccurrences(of: "^[\"'<\\[]+|[\"'>\\]]+$", with: "", options: .regularExpression)
                 t = t.replacingOccurrences(of: "^(Title|Meeting title)\\s*:\\s*", with: "", options: [.regularExpression, .caseInsensitive])
                 t = t.replacingOccurrences(of: "\\*\\*", with: "")
+                // The model likes to append the meeting date it was given.
+                t = t.replacingOccurrences(of: "[,(\\s-]*\\(?\\d{4}-\\d{2}-\\d{2}( \\d{2}:\\d{2})?\\)?\\s*$", with: "", options: .regularExpression)
                 if !t.isEmpty, t.count <= 120, !junkTitles.contains(t.lowercased()), !t.lowercased().contains("one-line title") { title = t }
                 lines.remove(at: i)
             }
@@ -235,6 +237,8 @@ final class Summarizer {
             line = line.replacingOccurrences(of: "\\[\\[\\s*\\]", with: "[ ]", options: .regularExpression)
             line = line.replacingOccurrences(of: "^(\\s*)- \\[ \\](\\s*\\[\\s*\\])+\\s*", with: "$1- [ ] ", options: .regularExpression)
             if line.contains("- [ ]") {
+                // One dash style between owner and action.
+                line = line.replacingOccurrences(of: "^(\\s*- \\[ \\] [^—–:-]{2,60}?)\\s+[–-]\\s+", with: "$1 — ", options: .regularExpression)
                 line = line.replacingOccurrences(of: "\\s*\\((Unassigned|unassigned|No owner|TBD)\\)", with: "", options: .regularExpression)
                 line = line.replacingOccurrences(of: "- \\[ \\]\\s*(None|Unassigned|N/A|Nobody|No owner|TBD|Unknown)\\s*[—–-]+\\s*", with: "- [ ] ", options: .regularExpression)
                 line = line.replacingOccurrences(of: "- \\[ \\]\\s*\\*\\*([^*]+)\\*\\*\\s*[—–:-]+\\s*", with: "- [ ] $1 — ", options: .regularExpression)
