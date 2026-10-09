@@ -15,6 +15,7 @@ func usage() -> Never {
       Parley --process <folder>        redo everything from the audio
       Parley --summarize <folder>      redo just the summary
       Parley --identify <folder>       redo speaker identification and the summary
+      Parley --file <folder>           redo just the filing into the vault
       Parley --overlay [seconds]       preview the recording capsule
     """)
     exit(2)
@@ -64,18 +65,40 @@ func loadSession(_ folder: String) -> Session {
     return s
 }
 
-func runPipeline(_ session: Session, summaryOnly: Bool) {
-    let config = Config.load()
-    let pipeline = Pipeline(config: config)
-    var finished = false
-    pipeline.onProgress = { _, text in print("  \(text)") }
-    pipeline.onFinished = { _ in finished = true }
-    if summaryOnly { pipeline.summarizeOnly(session) } else { pipeline.process(session, fromScratch: true) }
-    _ = waitUntil({ finished }, timeout: 4 * 3600)
+func printOutcome(_ session: Session) {
     print("State: \(session.state.rawValue)")
     if let n = session.notePath { print("Note:  \(n)") }
+    if let v = session.vaultNotePath { print("Vault: \(v)") }
     if let e = session.error { print("Error: \(e)") }
-    exit(session.state == .done ? 0 : 1)
+}
+
+/// Runs one pipeline step with the panels available, since filing and naming both ask.
+func runWithPanels(_ session: Session, _ start: (Pipeline) -> Void) -> Never {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.regular)
+    let pipeline = Pipeline(config: Config.load())
+    var namingPanel: SpeakerNamingPanel?
+    var filePanel: FileNotePanel?
+    pipeline.onProgress = { _, text in print("  \(text)") }
+    pipeline.speakerNamer = { s, result, done in
+        print("  \(result.unknown.count) unknown voice(s); name them in the panel")
+        let panel = SpeakerNamingPanel()
+        namingPanel = panel
+        panel.present(session: s, result: result, knownNames: pipeline.store.names) { names in namingPanel = nil; done(names) }
+    }
+    pipeline.noteFiler = { s, request, done in
+        print("  pick the vault note in the panel")
+        let panel = FileNotePanel()
+        filePanel = panel
+        panel.present(session: s, request: request) { choice in filePanel = nil; done(choice) }
+    }
+    pipeline.onFinished = { s in
+        printOutcome(s)
+        exit(s.state == .done ? 0 : 1)
+    }
+    start(pipeline)
+    app.run()
+    exit(0)
 }
 
 func selfTest(seconds: Double) {
@@ -186,11 +209,13 @@ case "--transcribe":
 
 case "--process":
     guard args.count > 1 else { usage() }
-    runPipeline(loadSession(args[1]), summaryOnly: false)
+    let session = loadSession(args[1])
+    runWithPanels(session) { $0.process(session, fromScratch: true) }
 
 case "--summarize":
     guard args.count > 1 else { usage() }
-    runPipeline(loadSession(args[1]), summaryOnly: true)
+    let session = loadSession(args[1])
+    runWithPanels(session) { $0.summarizeOnly(session) }
 
 case "--identify":
     // Re-run speaker identification and the summary from the saved transcript, with the naming panel.
@@ -200,26 +225,13 @@ case "--identify":
     session.summary = nil
     session.state = .transcribed
     session.save()
-    let app = NSApplication.shared
-    app.setActivationPolicy(.regular)
-    let config = Config.load()
-    let pipeline = Pipeline(config: config)
-    var namingPanel: SpeakerNamingPanel?
-    pipeline.onProgress = { _, text in print("  \(text)") }
-    pipeline.speakerNamer = { s, result, done in
-        print("  \(result.unknown.count) unknown voice(s); name them in the panel")
-        let panel = SpeakerNamingPanel()
-        namingPanel = panel
-        panel.present(session: s, result: result, knownNames: pipeline.store.names) { names in namingPanel = nil; done(names) }
-    }
-    pipeline.onFinished = { s in
-        print("State: \(s.state.rawValue)")
-        if let n = s.notePath { print("Note:  \(n)") }
-        if let e = s.error { print("Error: \(e)") }
-        exit(s.state == .done ? 0 : 1)
-    }
-    pipeline.process(session, fromScratch: false)
-    app.run()
+    runWithPanels(session) { $0.process(session, fromScratch: false) }
+
+case "--file":
+    guard args.count > 1 else { usage() }
+    let session = loadSession(args[1])
+    guard session.summary != nil else { print("No summary in that folder; run --summarize first"); exit(1) }
+    runWithPanels(session) { $0.fileOnly(session) }
 
 case "--overlay":
     let seconds = args.count > 1 ? Double(args[1]) ?? 10 : 10

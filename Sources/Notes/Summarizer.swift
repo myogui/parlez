@@ -113,6 +113,9 @@ final class Summarizer {
 
     // MARK: Backends
 
+    /// One completion on the configured backend, for callers with their own prompt (the vault filer).
+    func complete(_ prompt: String) throws -> String { try run(prompt) }
+
     private func run(_ prompt: String) throws -> String {
         switch config.backend {
         case "ollama": return try runOllama(prompt)

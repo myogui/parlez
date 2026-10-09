@@ -96,6 +96,42 @@ struct SpeakersConfig: Codable {
     }
 }
 
+/// An Obsidian vault to file finished notes into. Off until meetingsDirectory is set.
+struct VaultConfig: Codable {
+    var enabled = false
+    /// Where meeting notes live, e.g. "~/Documents/Notes/05 Meetings".
+    var meetingsDirectory = ""
+    /// Note titles here become the choices for the `project` field.
+    var projectsDirectory = ""
+    /// Note titles here are matched against speaker names for `attendees`.
+    var contactsDirectory = ""
+    /// Where the full transcript goes. Empty means "<meetingsDirectory>/Transcripts".
+    var transcriptsDirectory = ""
+    /// Show the panel to pick the note to merge into. Off picks the best candidate silently.
+    var askBeforeFiling = true
+
+    init() {}
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = VaultConfig()
+        enabled = (try? c.decode(Bool.self, forKey: .enabled)) ?? d.enabled
+        meetingsDirectory = (try? c.decode(String.self, forKey: .meetingsDirectory)) ?? d.meetingsDirectory
+        projectsDirectory = (try? c.decode(String.self, forKey: .projectsDirectory)) ?? d.projectsDirectory
+        contactsDirectory = (try? c.decode(String.self, forKey: .contactsDirectory)) ?? d.contactsDirectory
+        transcriptsDirectory = (try? c.decode(String.self, forKey: .transcriptsDirectory)) ?? d.transcriptsDirectory
+        askBeforeFiling = (try? c.decode(Bool.self, forKey: .askBeforeFiling)) ?? d.askBeforeFiling
+    }
+
+    var isUsable: Bool { enabled && !meetingsDirectory.isEmpty }
+    var meetingsURL: URL { URL(fileURLWithPath: meetingsDirectory.expandingTilde, isDirectory: true) }
+    var projectsURL: URL? { projectsDirectory.isEmpty ? nil : URL(fileURLWithPath: projectsDirectory.expandingTilde, isDirectory: true) }
+    var contactsURL: URL? { contactsDirectory.isEmpty ? nil : URL(fileURLWithPath: contactsDirectory.expandingTilde, isDirectory: true) }
+    var transcriptsURL: URL {
+        transcriptsDirectory.isEmpty ? meetingsURL.appendingPathComponent("Transcripts", isDirectory: true)
+                                     : URL(fileURLWithPath: transcriptsDirectory.expandingTilde, isDirectory: true)
+    }
+}
+
 struct Config: Codable {
     static let defaultWatchedApps: [WatchedApp] = [
         WatchedApp(name: "Microsoft Teams", bundleID: "com.microsoft.teams2"),
@@ -133,6 +169,7 @@ struct Config: Codable {
     var whisper = WhisperConfig()
     var summarizer = SummarizerConfig()
     var speakers = SpeakersConfig()
+    var vault = VaultConfig()
 
     init() {}
     init(from decoder: Decoder) throws {
@@ -156,6 +193,7 @@ struct Config: Codable {
         whisper = (try? c.decode(WhisperConfig.self, forKey: .whisper)) ?? d.whisper
         summarizer = (try? c.decode(SummarizerConfig.self, forKey: .summarizer)) ?? d.summarizer
         speakers = (try? c.decode(SpeakersConfig.self, forKey: .speakers)) ?? d.speakers
+        vault = (try? c.decode(VaultConfig.self, forKey: .vault)) ?? d.vault
     }
 
     // MARK: Paths

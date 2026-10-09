@@ -36,6 +36,8 @@ final class Session: Codable {
     var callTapRebuilds = 0
     var callDroppedFrames = 0
     var notePath: String?
+    /// The meeting note in the vault this session was filed into, so a re-run offers the same one.
+    var vaultNotePath: String?
     var title: String?
     var summary: String?
     var speakers: [String] = []
@@ -43,7 +45,7 @@ final class Session: Codable {
 
     enum CodingKeys: String, CodingKey {
         case id, directory, appName, bundleID, startedAt, endedAt, state, micPath, callPath, callOffsetSeconds
-        case micDeviceChanges, callTapRebuilds, callDroppedFrames, notePath, title, summary, speakers, error
+        case micDeviceChanges, callTapRebuilds, callDroppedFrames, notePath, vaultNotePath, title, summary, speakers, error
     }
 
     init(appName: String, bundleID: String, recordingsRoot: URL, startedAt: Date = Date()) {
@@ -83,6 +85,7 @@ final class Session: Codable {
         callTapRebuilds = (try? c.decode(Int.self, forKey: .callTapRebuilds)) ?? 0
         callDroppedFrames = (try? c.decode(Int.self, forKey: .callDroppedFrames)) ?? 0
         notePath = try? c.decode(String.self, forKey: .notePath)
+        vaultNotePath = try? c.decode(String.self, forKey: .vaultNotePath)
         title = try? c.decode(String.self, forKey: .title)
         summary = try? c.decode(String.self, forKey: .summary)
         speakers = (try? c.decode([String].self, forKey: .speakers)) ?? []

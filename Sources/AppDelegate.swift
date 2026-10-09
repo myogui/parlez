@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let actions = ActionPanel()
     private let overlay = RecordingOverlay()
     private var namingPanel: SpeakerNamingPanel?
+    private var filePanel: FileNotePanel?
     private var currentCall: CallDetector.DetectedCall?
     private var pipelineStatus = ""
     private let statusMenuItem = NSMenuItem(title: "Idle", action: nil, keyEquivalent: "")
@@ -40,6 +41,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             panel.present(session: session, result: result, knownNames: self.pipeline.store.names) { names in
                 self.namingPanel = nil
                 done(names)
+            }
+        }
+        pipeline.noteFiler = { [weak self] session, request, done in
+            guard let self else { done(nil); return }
+            let panel = FileNotePanel()
+            self.filePanel = panel
+            panel.present(session: session, request: request) { choice in
+                self.filePanel = nil
+                done(choice)
             }
         }
         recorder.onEvent = { [weak self] text in DispatchQueue.main.async { self?.actions.toast(text) } }

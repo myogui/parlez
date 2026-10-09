@@ -63,10 +63,12 @@ Sources/
   Notes/
     MarkdownWriter.swift
     Summarizer.swift          ollama, command, prompt, cleanup
+    Vault.swift               filing into an Obsidian vault, frontmatter as text
   UI/
     ActionPanel.swift         the prompt and toasts
     RecordingOverlay.swift    the capsule and its meters
     SpeakerNamingPanel.swift
+    FileNotePanel.swift       which vault note to merge into
 helpers/embed_speakers.py     the embedding contract
 ```
 
@@ -231,6 +233,16 @@ that is mostly latency, so default it off and make it a setting.
 
 Summarise transcripts longer than about 24,000 characters in chunks and merge.
 
+### Filing into a vault
+
+A meeting note often exists before the summary does, typed during the call. Offer the same-day notes and preselect the one modified during the call window, or the one this session was filed into before; two meetings on one day are common, so never pick silently unless asked to.
+
+Handle frontmatter as lines, not YAML. The notes use scalars and one-level lists and nothing else, and keys you do not know about must come back byte for byte. Split the body at `## ` headings and touch only Discussion, Decisions and Action items; everything else in the note, including the user's own `## ` topics, is theirs.
+
+Do not let the model rewrite hand-written notes. Asked to merge, qwen3 rewords, translates and invents bullets that were in neither input. Ask it only which generated bullets the hand-written notes already cover, as numbers, and assemble the note mechanically. Dedupe by a folded line key (no bullet, checkbox, case, accents or spacing) so filing twice is a no-op.
+
+Match speakers and action owners to contact notes case- and accent-insensitively, a first name alone only when it is unique. Keep unmatched names as plain text, the way the user does.
+
 ### Session handling and packaging
 
 Write `session.json` after every state change, so a crash mid-transcription is recoverable. On the
@@ -270,6 +282,8 @@ The app is ad-hoc signed, so every rebuild is a new app to macOS and permissions
 | `speakers.yourName` | `You` |
 | `speakers.matchThreshold` | `0.65` |
 | `speakers.embedderCommand` | empty, which leaves the far side unsplit |
+| `vault.enabled` | `false`; set `meetingsDirectory`, `projectsDirectory`, `contactsDirectory` to file into an Obsidian vault |
+| `vault.askBeforeFiling` | `true`, shows the panel; `false` files into the preselected note |
 
 ## Output
 
@@ -322,6 +336,8 @@ Parley --taptest <file.wav>      play a file through afplay, tap it, compare
 Parley --transcribe <file.wav>   transcribe any 16 kHz mono wav
 Parley --process <folder>        redo everything from the audio
 Parley --summarize <folder>      redo just the summary
+Parley --identify <folder>       redo speaker identification and the summary
+Parley --file <folder>           redo just the filing into the vault
 Parley --overlay [seconds]       preview the recording capsule
 ```
 

@@ -15,6 +15,8 @@ done
 SOURCES=(${(f)"$(find Sources -name '*.swift' | sort)"})
 
 echo "== swiftc =="
+# A stale binary must not pass the check below when the compile fails.
+rm -f "$OUT/Parley"
 swiftc "${SOURCES[@]}" \
   -o "$OUT/Parley" \
   -O -swift-version 5 \

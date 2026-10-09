@@ -28,6 +28,8 @@ Parley --taptest <file.wav>      play a file through afplay, tap it, compare aud
 Parley --transcribe <file.wav>   transcribe any wav
 Parley --process <folder>        redo everything from the audio in a recording folder
 Parley --summarize <folder>      redo just the summary
+Parley --identify <folder>       redo speaker identification and the summary
+Parley --file <folder>           redo just the filing into the vault
 Parley --overlay [seconds]       preview the recording capsule
 ```
 
@@ -45,6 +47,23 @@ python3 helpers/embed_speakers.py --download
 ```
 
 then set `"embedderCommand": ["python3", "/absolute/path/to/helpers/embed_speakers.py"]`.
+
+## Filing into an Obsidian vault
+
+With a `vault` section in the config, a finished summary is filed into your meeting notes instead of staying in `~/Documents/Parley`. A panel lists the notes from the same day (the one you edited during the call is preselected) and the projects to link; "New note" creates one named `YYYY-MM-DD - <title>` in the vault's Meeting Note shape. Your hand-written lines are kept word for word; the model only says which generated bullets they already cover, and the rest is appended under Discussion, Decisions and Action items. Speakers become `[[Contact]]` links when a note of that name exists in the contacts folder, action owners too, and the full transcript moves to `Transcripts/` next to the notes, linked from the `transcript` field.
+
+```json
+"vault": {
+  "enabled": true,
+  "meetingsDirectory": "~/Documents/Notes/05 Meetings",
+  "projectsDirectory": "~/Documents/Notes/02 Projects",
+  "contactsDirectory": "~/Documents/Notes/03 Contacts",
+  "transcriptsDirectory": "",
+  "askBeforeFiling": true
+}
+```
+
+`askBeforeFiling: false` files silently into the preselected note, or a new one. `Parley --file <folder>` redoes the filing for a recording whose summary exists; it offers the note it was filed into before, and filing twice does not duplicate anything.
 
 ## Layout
 

@@ -13,6 +13,8 @@ final class Pipeline {
     var onProgress: ((Session, String) -> Void)?
     /// UI hook to name unknown far-end voices. Called on main; must call back once. Nil keeps placeholders.
     var speakerNamer: ((Session, DiarizationResult, @escaping ([Int: String]) -> Void) -> Void)?
+    /// UI hook to pick the vault note to merge into. Called on main; must call back once. Nil takes the default.
+    var noteFiler: ((Session, Vault.Request, @escaping (Vault.Choice?) -> Void) -> Void)?
     var onFinished: ((Session) -> Void)?
 
     init(config: Config) { self.config = config }
@@ -60,7 +62,17 @@ final class Pipeline {
             }
             session.set(.summarizing)
             summarize(session, segments: segments)
+            fileToVault(session)
             session.set(.done)
+            DispatchQueue.main.async { self.onFinished?(session) }
+        }
+    }
+
+    /// Redo just the filing into the vault from the saved summary.
+    func fileOnly(_ session: Session) {
+        queue.async { [self] in
+            if session.summary == nil { Log.error("No summary in \(session.directory); run --summarize first") }
+            else { fileToVault(session) }
             DispatchQueue.main.async { self.onFinished?(session) }
         }
     }
@@ -92,12 +104,30 @@ final class Pipeline {
             session.set(.summarizing)
             summarize(session, segments: segments)
         }
+        fileToVault(session)
         session.set(.done)
         if !config.keepAudio {
             try? FileManager.default.removeItem(atPath: session.micPath)
             try? FileManager.default.removeItem(atPath: session.callPath)
         }
-        report(session, "Note ready: \(session.notePath.map { ($0 as NSString).lastPathComponent } ?? session.id)")
+        report(session, "Note ready: \((session.vaultNotePath ?? session.notePath).map { ($0 as NSString).lastPathComponent } ?? session.id)")
+    }
+
+    /// Merges the summary into the vault. A failure here is logged, not fatal: the Parley note exists.
+    private func fileToVault(_ session: Session) {
+        guard config.vault.isUsable, let summary = session.summary, !summary.isEmpty else { return }
+        report(session, "Filing into vault")
+        let vault = Vault(config: config.vault, summarizer: Summarizer(config: config.summarizer), yourName: config.speakers.yourName)
+        let request = vault.request(for: session)
+        var choice: Vault.Choice? = Vault.defaultChoice(request)
+        if config.vault.askBeforeFiling, let filer = noteFiler {
+            let sem = DispatchSemaphore(value: 0)
+            DispatchQueue.main.async { filer(session, request) { choice = $0; sem.signal() } }
+            if sem.wait(timeout: .now() + 15 * 60) == .timedOut { Log.warn("Filing panel timed out; not filed"); return }
+        }
+        guard let choice else { Log.info("Filing skipped for \(session.id)"); return }
+        do { try vault.file(session: session, choice: choice) }
+        catch { Log.error("Filing failed: \(error.localizedDescription)"); report(session, "Filing failed: \(error.localizedDescription)") }
     }
 
     private func summaryStatusBeforeRun() -> String {
