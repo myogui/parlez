@@ -55,15 +55,16 @@ final class SpeakerNamingPanel: NSObject {
             field.completes = true
             list.addSubview(name); list.addSubview(play); list.addSubview(field)
             fields.append((u.cluster, field))
-            // Pre-cut the sample clip.
+            // Pre-cut the sample clip: the voiced parts only, up to 8 seconds.
             if !callSamples.isEmpty, let dir = clipDir {
                 var clip: [Float] = []
+                let want = Int(8 * kTargetSampleRate)
                 for (s, e) in u.samples {
                     let a = max(0, Int(s * kTargetSampleRate)), b = min(callSamples.count, Int(e * kTargetSampleRate))
-                    if b > a { clip += callSamples[a..<b] }
-                    if clip.count > Int(8 * kTargetSampleRate) { break }
+                    if b > a { clip += ClipTrimmer.voiced(Array(callSamples[a..<b])) }
+                    if clip.count >= want { break }
                 }
-                try? WavReader.write(clip, to: dir.appendingPathComponent("\(i).wav"))
+                try? WavReader.write(Array(clip.prefix(want)), to: dir.appendingPathComponent("\(i).wav"))
             }
         }
         let save = NSButton(title: "Save", target: self, action: #selector(save(_:)))

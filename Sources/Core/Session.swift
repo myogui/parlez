@@ -38,6 +38,8 @@ final class Session: Codable {
     var notePath: String?
     /// The meeting note in the vault this session was filed into, so a re-run offers the same one.
     var vaultNotePath: String?
+    /// Hidden from the Unfiled Notes window: the user decided this one stays out of the vault.
+    var filingHidden = false
     var title: String?
     var summary: String?
     var speakers: [String] = []
@@ -45,7 +47,7 @@ final class Session: Codable {
 
     enum CodingKeys: String, CodingKey {
         case id, directory, appName, bundleID, startedAt, endedAt, state, micPath, callPath, callOffsetSeconds
-        case micDeviceChanges, callTapRebuilds, callDroppedFrames, notePath, vaultNotePath, title, summary, speakers, error
+        case micDeviceChanges, callTapRebuilds, callDroppedFrames, notePath, vaultNotePath, filingHidden, title, summary, speakers, error
     }
 
     init(appName: String, bundleID: String, recordingsRoot: URL, startedAt: Date = Date()) {
@@ -86,6 +88,7 @@ final class Session: Codable {
         callDroppedFrames = (try? c.decode(Int.self, forKey: .callDroppedFrames)) ?? 0
         notePath = try? c.decode(String.self, forKey: .notePath)
         vaultNotePath = try? c.decode(String.self, forKey: .vaultNotePath)
+        filingHidden = (try? c.decode(Bool.self, forKey: .filingHidden)) ?? false
         title = try? c.decode(String.self, forKey: .title)
         summary = try? c.decode(String.self, forKey: .summary)
         speakers = (try? c.decode([String].self, forKey: .speakers)) ?? []
@@ -140,6 +143,22 @@ final class Session: Codable {
             s.callPath = directory.appendingPathComponent("call.wav").path
         }
         return s
+    }
+
+    /// Finished sessions whose summary never came (the summariser was down or off at the time).
+    static func missingSummary(in root: URL) -> [Session] {
+        guard let items = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { return [] }
+        return items.compactMap { Session.load(directory: $0) }
+            .filter { $0.state == .done && ($0.summary ?? "").isEmpty && $0.loadSegments() != nil }
+            .sorted { $0.startedAt < $1.startedAt }
+    }
+
+    /// Summarised sessions that never reached the vault (skipped, dismissed or failed), newest first.
+    static func unfiled(in root: URL) -> [Session] {
+        guard let items = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { return [] }
+        return items.compactMap { Session.load(directory: $0) }
+            .filter { $0.state == .done && !($0.summary ?? "").isEmpty && $0.vaultNotePath == nil && !$0.filingHidden }
+            .sorted { $0.startedAt > $1.startedAt }
     }
 
     /// Sessions on disk that did not reach a terminal state.

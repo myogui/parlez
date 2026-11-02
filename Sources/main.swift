@@ -16,7 +16,9 @@ func usage() -> Never {
       Parley --summarize <folder>      redo just the summary
       Parley --identify <folder>       redo speaker identification and the summary
       Parley --file <folder>           redo just the filing into the vault
+      Parley --check                   is the summariser backend (ollama) reachable, and what to do if not
       Parley --overlay [seconds]       preview the recording capsule
+      Parley --endtest                 record with a watched app idle, check the detector sees the call end
     """)
     exit(2)
 }
@@ -138,6 +140,50 @@ func selfTest(seconds: Double) {
     exit(0)
 }
 
+/// Records while a watched app is open but not in a call, and checks the detector reports the call
+/// over within `callEndSeconds`. This is the auto-stop path. Parley's own microphone capture keeps
+/// the input device "running", which once made the detector think every call lasted until the app quit.
+func endTest() {
+    let config = Config.load()
+    let detector = CallDetector(config: config)
+    let signals = detector.currentSignals()
+    guard let (app, pid) = signals.apps.first else { print("Open a watched app first (Teams, Zoom, ...), not in a call"); exit(1) }
+    guard signals.callAssertions.isEmpty else { print("A call is in progress (\(signals.callAssertions.map { $0.name })); this test needs the app idle"); exit(1) }
+    print("Mic users before recording: \(signals.micUsers.sorted()) (this process is \(getpid()))")
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("parley-endtest-\(UUID().uuidString)")
+    try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let session = Session(appName: app.name, bundleID: app.bundleID, recordingsRoot: dir)
+    let recorder = Recorder()
+    try! recorder.start(session: session)
+    var ended: Date?
+    detector.onCallEnded = { ended = Date() }
+    detector.markCallActive(CallDetector.DetectedCall(app: app, pid: pid, reason: "endtest"))
+    detector.start()
+    print("Recording with \(app.name) (pid \(pid)) idle. The call should be reported over after \(Int(config.callEndSeconds))s.")
+    let start = Date()
+    let limit = config.callEndSeconds + 20
+    var lastPrint = -1
+    _ = waitUntil({
+        let e = Int(Date().timeIntervalSince(start))
+        if e != lastPrint && e % 5 == 0 {
+            lastPrint = e
+            let s = detector.currentSignals()
+            print("  \(e)s  input running: \(s.inputRunning) \(s.inputs)  mic users: \(s.micUsers.sorted())  status: \(detector.status)")
+        }
+        return ended != nil
+    }, timeout: limit)
+    var done = false
+    recorder.stop { _ in done = true }
+    _ = waitUntil({ done }, timeout: 15)
+    try? FileManager.default.removeItem(at: dir)
+    if let e = ended {
+        print(String(format: "PASS: call reported over after %.0fs", e.timeIntervalSince(start)))
+        exit(0)
+    }
+    print("FAIL: the detector still thinks the call is live after \(Int(limit))s (status: \(detector.status))")
+    exit(1)
+}
+
 /// Plays a file through afplay, taps afplay, and compares audible seconds in versus out.
 func tapTest(file: String) {
     let path = file.expandingTilde
@@ -227,11 +273,24 @@ case "--identify":
     session.save()
     runWithPanels(session) { $0.process(session, fromScratch: false) }
 
+case "--check":
+    let config = Config.load()
+    let summarizer = Summarizer(config: config.summarizer)
+    guard summarizer.isEnabled else { print("Summariser is off (summarizer.backend = \(config.summarizer.backend), enabled = \(config.summarizer.enabled))"); exit(0) }
+    if let problem = summarizer.problem() { print("Summariser unavailable: \(problem)"); exit(1) }
+    print("Summariser ready: \(config.summarizer.backend), model \(config.summarizer.model)")
+    let missing = Session.missingSummary(in: config.recordingsURL)
+    if !missing.isEmpty { print("\(missing.count) finished recording(s) have no summary; pick \"Retry Missing Summaries\" from the menu or run --summarize on each:"); missing.forEach { print("  \($0.directory)") } }
+    exit(0)
+
 case "--file":
     guard args.count > 1 else { usage() }
     let session = loadSession(args[1])
     guard session.summary != nil else { print("No summary in that folder; run --summarize first"); exit(1) }
     runWithPanels(session) { $0.fileOnly(session) }
+
+case "--endtest":
+    endTest()
 
 case "--overlay":
     let seconds = args.count > 1 ? Double(args[1]) ?? 10 : 10

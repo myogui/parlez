@@ -53,15 +53,36 @@ final class CallDetector {
 
     // MARK: Evaluation
 
-    func currentSignals() -> (inputRunning: Bool, inputs: [String], apps: [(WatchedApp, pid_t)], callAssertions: [(pid: pid_t, app: NSRunningApplication?, name: String)]) {
+    func currentSignals() -> (inputRunning: Bool, inputs: [String], apps: [(WatchedApp, pid_t)], callAssertions: [(pid: pid_t, app: NSRunningApplication?, name: String)], micUsers: Set<pid_t>) {
         let input = watcher.anyInputRunning()
         let running = NSWorkspace.shared.runningApplications
         var apps: [(WatchedApp, pid_t)] = []
         for w in config.activeWatchedApps {
             if let r = running.first(where: { $0.bundleIdentifier == w.bundleID }) { apps.append((w, r.processIdentifier)) }
         }
-        let calls = PowerAssertions.callAssertions(PowerAssertions.snapshot())
-        return (input.running, input.names, apps, calls)
+        let snapshot = PowerAssertions.snapshot()
+        return (input.running, input.names, apps, PowerAssertions.callAssertions(snapshot), PowerAssertions.microphoneUserPIDs(snapshot))
+    }
+
+    /// Whether `pid` is the call's app or one of its helpers. Teams, Zoom and the browsers do their
+    /// audio in a child process with its own bundle id, prefixed by the app's; the parent chain is the
+    /// fallback for helpers without a bundle.
+    private func process(_ pid: pid_t, belongsTo call: DetectedCall) -> Bool {
+        if pid == call.pid { return true }
+        if let bundle = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier, bundle.hasPrefix(call.app.bundleID) { return true }
+        var p = pid
+        for _ in 0..<10 {
+            guard let parent = PowerAssertions.parentPID(p), parent > 1 else { return false }
+            if parent == call.pid { return true }
+            p = parent
+        }
+        return false
+    }
+
+    private func isParley(_ pid: pid_t) -> Bool {
+        if pid == getpid() { return true }
+        guard let own = Bundle.main.bundleIdentifier else { return false }
+        return NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == own
     }
 
     private func evaluate() {
@@ -76,8 +97,10 @@ final class CallDetector {
             detected = DetectedCall(app: app, pid: c.pid, reason: "assertion '\(c.name)'")
             break
         }
-        // Signals 1 + 2.
-        if detected == nil, s.inputRunning, let (app, pid) = s.apps.first {
+        // Signals 1 + 2. A mic held only by Parley itself (a --selftest, a second copy of the app)
+        // is not a call; when coreaudiod names no holder at all we cannot tell and trust the device.
+        let inputByOthers = s.inputRunning && (s.micUsers.isEmpty || !s.micUsers.allSatisfy(isParley))
+        if detected == nil, inputByOthers, let (app, pid) = s.apps.first {
             // Prefer the watched app that coreaudiod says owns an audio context.
             let audioPIDs = PowerAssertions.audioClientPIDs(PowerAssertions.snapshot())
             let owning = s.apps.first(where: { audioPIDs.contains($0.1) }) ?? (app, pid)
@@ -88,12 +111,24 @@ final class CallDetector {
             // Only watch for the end: the app gone, or no audio and no assertion.
             let appStillRunning = NSRunningApplication(processIdentifier: active.pid) != nil
                 || s.apps.contains(where: { $0.0.bundleID == active.app.bundleID })
-            let stillLive = appStillRunning && (s.inputRunning || !s.callAssertions.isEmpty)
+            // Signal 1 is blind here: Parley's own capture keeps the input device "running" for as
+            // long as the recording lasts. Ask coreaudiod who holds a microphone context instead and
+            // look for the call's app among them. Parley is in that list whenever its mic engine is
+            // up, so when it is missing the OS is not reporting resources and the device flag is all
+            // there is.
+            let others = s.micUsers.filter { !isParley($0) }
+            let appUsesMic = s.micUsers.contains(where: isParley)
+                ? others.contains(where: { process($0, belongsTo: active) })
+                : s.inputRunning
+            let stillLive = appStillRunning && (appUsesMic || !s.callAssertions.isEmpty)
             if stillLive { absentSince = nil; status = "Recording \(active.app.name)" }
             else {
-                if absentSince == nil { absentSince = Date() }
+                if absentSince == nil {
+                    absentSince = Date()
+                    Log.info("Call seems over: app running=\(appStillRunning) app on mic=\(appUsesMic) other mic users=\(others.sorted()) assertions=\(s.callAssertions.count); ending in \(Int(config.callEndSeconds))s unless it resumes")
+                }
                 if Date().timeIntervalSince(absentSince!) >= config.callEndSeconds {
-                    Log.info("Call ended: app running=\(appStillRunning) input=\(s.inputRunning) assertions=\(s.callAssertions.count)")
+                    Log.info("Call ended: app running=\(appStillRunning) app on mic=\(appUsesMic) assertions=\(s.callAssertions.count)")
                     absentSince = nil
                     onCallEnded?()
                 }

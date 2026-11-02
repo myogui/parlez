@@ -46,6 +46,13 @@ final class Vault {
         return f.string(from: d)
     }
 
+    /// The vault files meeting notes under "<meetings>/YYYY/MM/", by the meeting's day.
+    func monthURL(for d: Date) -> URL {
+        let day = Vault.dayString(d)
+        return config.meetingsURL.appendingPathComponent(String(day.prefix(4)), isDirectory: true)
+            .appendingPathComponent(String(day.dropFirst(5).prefix(2)), isDirectory: true)
+    }
+
     private func titles(in dir: URL?) -> [String] {
         guard let dir, let items = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return [] }
         return items.filter { $0.pathExtension == "md" && !$0.lastPathComponent.hasPrefix("_") }
@@ -55,13 +62,15 @@ final class Vault {
     func projectTitles() -> [String] { titles(in: config.projectsURL) }
     func contactNames() -> [String] { titles(in: config.contactsURL) }
 
-    /// Notes from the same day as the call. The one touched during the call, or the one this session
-    /// was filed into before, comes marked.
+    /// Notes from the same day as the call, in its month folder or loose at the top. The one touched
+    /// during the call, or the one this session was filed into before, comes marked.
     func candidates(for session: Session) -> [Candidate] {
         let day = Vault.dayString(session.startedAt)
         let end = session.endedAt ?? session.startedAt.addingTimeInterval(session.durationSeconds)
         let window = session.startedAt.addingTimeInterval(-15 * 60)...end.addingTimeInterval(30 * 60)
-        guard let items = try? FileManager.default.contentsOfDirectory(at: config.meetingsURL, includingPropertiesForKeys: [.contentModificationDateKey]) else { return [] }
+        let items = [monthURL(for: session.startedAt), config.meetingsURL].flatMap {
+            (try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        }
         var out: [Candidate] = []
         for url in items where url.pathExtension == "md" && url.lastPathComponent.hasPrefix(day) {
             let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
@@ -147,7 +156,8 @@ final class Vault {
             throw NSError(domain: "Parley", code: 40, userInfo: [NSLocalizedDescriptionKey: "No summary to file"])
         }
         let fm = FileManager.default
-        try fm.createDirectory(at: config.meetingsURL, withIntermediateDirectories: true)
+        let month = monthURL(for: session.startedAt)
+        try fm.createDirectory(at: month, withIntermediateDirectories: true)
 
         var note: Note
         let target: URL
@@ -156,7 +166,7 @@ final class Vault {
             target = URL(fileURLWithPath: path)
         } else {
             note = Note.fresh(date: Vault.dayString(session.startedAt))
-            target = Vault.freePath(in: config.meetingsURL, title: newTitle(for: session))
+            target = Vault.freePath(in: month, title: newTitle(for: session))
         }
 
         // Frontmatter: project (chosen > existing), attendees (existing ∪ speakers), transcript link.
@@ -169,8 +179,11 @@ final class Vault {
         if note.scalar("type") == nil { note.setScalar("type", "meeting") }
         if note.scalar("date") == nil { note.setScalar("date", Vault.dayString(session.startedAt)) }
 
+        // Two recordings can land in one note (a call that dropped and resumed), so transcripts accumulate.
         let transcriptTitle = try moveTranscript(session: session)
-        note.setScalar("transcript", "\"[[\(transcriptTitle)]]\"")
+        var transcripts = note.list("transcript")
+        if !transcripts.contains("[[\(transcriptTitle)]]") { transcripts.append("[[\(transcriptTitle)]]") }
+        note.setList("transcript", transcripts)
         note.ensureHeaderBullet("Attendees", "`= this.attendees`")
         note.ensureHeaderBullet("Transcript", "`= this.transcript`")
 

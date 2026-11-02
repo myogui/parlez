@@ -110,7 +110,8 @@ final class Pipeline {
             try? FileManager.default.removeItem(atPath: session.micPath)
             try? FileManager.default.removeItem(atPath: session.callPath)
         }
-        report(session, "Note ready: \((session.vaultNotePath ?? session.notePath).map { ($0 as NSString).lastPathComponent } ?? session.id)")
+        let name = (session.vaultNotePath ?? session.notePath).map { ($0 as NSString).lastPathComponent } ?? session.id
+        report(session, session.summary == nil && Summarizer(config: config.summarizer).isEnabled ? "Transcript ready, no summary: \(name)" : "Note ready: \(name)")
     }
 
     /// Merges the summary into the vault. A failure here is logged, not fatal: the Parley note exists.
@@ -208,7 +209,7 @@ final class Pipeline {
             try writeNote(session, segments: segments, summary: r.body, status: "")
         } catch {
             Log.error("Summary failed: \(error.localizedDescription)")
-            try? writeNote(session, segments: segments, summary: nil, status: "Summary failed: \(error.localizedDescription). Run Parley --summarize on the recording folder to retry.")
+            try? writeNote(session, segments: segments, summary: nil, status: "Summary failed: \(error.localizedDescription). Fix the summariser, then pick \"Retry Missing Summaries\" from the Parley menu or run Parley --summarize on the recording folder.")
         }
     }
 }

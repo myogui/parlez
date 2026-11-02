@@ -10,6 +10,40 @@ final class Summarizer {
 
     var isEnabled: Bool { config.enabled && config.backend != "none" }
 
+    /// Why the backend cannot answer right now, with what to do about it, or nil when it can. Cheap enough
+    /// to run at launch and when a recording starts, so the user hears about a dead ollama while there is
+    /// still time to fix it, instead of finding a note with no summary after the call.
+    func problem() -> String? {
+        guard isEnabled else { return nil }
+        switch config.backend {
+        case "ollama": return ollamaProblem()
+        case "command":
+            guard let exe = config.command.first, !exe.isEmpty else { return "Summariser command is empty in config.json" }
+            let path = exe.hasPrefix("/") ? exe : Embedder.resolve(exe)
+            return path.map { FileManager.default.isExecutableFile(atPath: $0) } == true ? nil
+                : "Summariser command '\(exe)' not found. Install it or fix summarizer.command in config.json"
+        default: return nil
+        }
+    }
+
+    private func ollamaProblem() -> String? {
+        let url = URL(string: config.endpoint)!.appendingPathComponent("api/tags")
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = 3; cfg.timeoutIntervalForResource = 3
+        let sem = DispatchSemaphore(value: 0)
+        var data: Data?, failed = false
+        URLSession(configuration: cfg).dataTask(with: url) { d, _, e in data = d; failed = e != nil; sem.signal() }.resume()
+        if sem.wait(timeout: .now() + 4) == .timedOut || failed || data == nil {
+            return "ollama is not running at \(config.endpoint). Start it with 'brew services start ollama' (or 'ollama serve')"
+        }
+        guard let json = try? JSONSerialization.jsonObject(with: data!) as? [String: Any],
+              let models = json["models"] as? [[String: Any]] else { return nil }   // reachable but odd; let the real call decide
+        let names = models.compactMap { $0["name"] as? String }
+        let wanted = config.model.contains(":") ? config.model : config.model + ":latest"
+        if names.isEmpty || names.contains(wanted) || names.contains(config.model) { return nil }
+        return "ollama has no model '\(config.model)'. Run 'ollama pull \(config.model)' or change summarizer.model in config.json"
+    }
+
     static let builtInPrompt = """
     You are writing meeting notes from a transcript. Speaker names are given before each colon.
     Reply in the language the meeting was mostly held in. Output Markdown only, in exactly this shape, with no preamble and no commentary:

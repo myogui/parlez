@@ -9,12 +9,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let recorder = Recorder()
     private let actions = ActionPanel()
     private let overlay = RecordingOverlay()
+    private let notifier = Notifier()
+    private let unfiledPanel = UnfiledNotesPanel()
+    /// Sessions sent to filing from the Unfiled Notes window; they skip the notification.
+    private var fileDirectly: Set<String> = []
     private var namingPanel: SpeakerNamingPanel?
     private var filePanel: FileNotePanel?
     private var currentCall: CallDetector.DetectedCall?
     private var pipelineStatus = ""
     private let statusMenuItem = NSMenuItem(title: "Idle", action: nil, keyEquivalent: "")
     private let recordItem = NSMenuItem(title: "Start Recording", action: #selector(toggleRecording), keyEquivalent: "r")
+    private let autoRecordItem = NSMenuItem(title: "Auto-record Calls", action: #selector(toggleAutoRecord), keyEquivalent: "")
+    private let autoStopItem = NSMenuItem(title: "Auto-stop When Call Ends", action: #selector(toggleAutoStop), keyEquivalent: "")
+    /// Shown under the status while the summariser backend is down, so the warning outlives the toast.
+    private let summarizerItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private var summarizerProblem: String?
     private var menuTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -31,25 +40,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             self.pipelineStatus = ""
             self.refreshMenu()
-            if s.state == .done { self.actions.toast("Note ready: \(s.title ?? s.appName)") }
+            if self.unfiledPanel.isVisible { self.unfiledPanel.reload() }
+            if s.state == .done, (s.summary ?? "").isEmpty, Summarizer(config: self.config.summarizer).isEnabled {
+                self.checkSummarizer(toastWhenFine: false)
+                self.actions.toast("Transcript ready, but no summary and nothing filed in the vault. Fix the summariser, then \"Retry Missing Summaries\".", seconds: 12)
+            } else if s.state == .done { self.actions.toast("Note ready: \(s.title ?? s.appName)") }
             else if s.state == .failed { self.actions.toast("Processing failed: \(s.error ?? "see log")", seconds: 8) }
         }
+        // Both questions arrive as system notifications; the panels open only when asked for (or when
+        // notifications are off). 14 minutes unanswered counts as a dismiss, before the pipeline's 15.
+        notifier.start()
         pipeline.speakerNamer = { [weak self] session, result, done in
             guard let self else { done([:]); return }
-            let panel = SpeakerNamingPanel()
-            self.namingPanel = panel
-            panel.present(session: session, result: result, knownNames: self.pipeline.store.names) { names in
-                self.namingPanel = nil
-                done(names)
+            let n = result.unknown.count
+            self.notifier.ask(.speakers, title: "\(n) unknown voice\(n == 1 ? "" : "s") on the \(session.appName) call",
+                              body: "Name them so Parley recognises them next time.", expiry: 14 * 60) { response in
+                guard response == .open else { done([:]); return }
+                let panel = SpeakerNamingPanel()
+                self.namingPanel = panel
+                panel.present(session: session, result: result, knownNames: self.pipeline.store.names) { names in
+                    self.namingPanel = nil
+                    done(names)
+                }
             }
         }
         pipeline.noteFiler = { [weak self] session, request, done in
             guard let self else { done(nil); return }
-            let panel = FileNotePanel()
-            self.filePanel = panel
-            panel.present(session: session, request: request) { choice in
-                self.filePanel = nil
-                done(choice)
+            let present = {
+                let panel = FileNotePanel()
+                self.filePanel = panel
+                panel.present(session: session, request: request) { choice in
+                    self.filePanel = nil
+                    done(choice)
+                }
+            }
+            // Picked from the Unfiled Notes window: the user is there, so open the panel straight away.
+            if self.fileDirectly.remove(session.id) != nil { present(); return }
+            let choice = Vault.defaultChoice(request)
+            let into = choice.existingPath.flatMap { p in request.candidates.first { $0.path == p }?.title } ?? "new note \(request.newTitle)"
+            let project = choice.project.map { ", linked to \($0)" } ?? ", no project"
+            self.notifier.ask(.filing, title: "File \(session.title ?? session.appName)?",
+                              body: "Save into \(into)\(project). Choose… to pick another note or project.",
+                              expiry: 14 * 60, onExpiry: .primary) { response in
+                switch response {
+                case .primary: done(choice)
+                case .dismiss: done(nil)
+                case .open: present()
+                }
             }
         }
         recorder.onEvent = { [weak self] text in DispatchQueue.main.async { self?.actions.toast(text) } }
@@ -65,6 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         detector.start()
 
         adoptUnfinishedSessions()
+        checkSummarizer(toastWhenFine: false)
         menuTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.refreshMenu() }
     }
 
@@ -84,12 +122,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         statusMenuItem.isEnabled = false
         menu.addItem(statusMenuItem)
+        summarizerItem.isEnabled = false
+        summarizerItem.isHidden = true
+        menu.addItem(summarizerItem)
         menu.addItem(.separator())
         menu.addItem(recordItem)
+        menu.addItem(autoRecordItem)
+        menu.addItem(autoStopItem)
+        menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Open Notes Folder", action: #selector(openNotes), keyEquivalent: "o"))
         menu.addItem(NSMenuItem(title: "Open Recordings Folder", action: #selector(openRecordings), keyEquivalent: ""))
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Process Unfinished Recordings", action: #selector(processPending), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "Retry Missing Summaries", action: #selector(retrySummaries), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "Unfiled Notes…", action: #selector(showUnfiled), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "Reload Config", action: #selector(reloadConfig), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "Edit Config…", action: #selector(openConfig), keyEquivalent: ","))
         menu.addItem(NSMenuItem(title: "Show Log", action: #selector(openLog), keyEquivalent: ""))
@@ -100,6 +146,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func refreshMenu() {
+        autoRecordItem.state = config.autoRecord ? .on : .off
+        autoStopItem.state = config.autoStopOnCallEnd ? .on : .off
+        summarizerItem.isHidden = summarizerProblem == nil
+        summarizerItem.title = summarizerProblem.map { "⚠︎ Summariser off: " + $0 } ?? ""
         if recorder.isRecording {
             statusMenuItem.title = "Recording \(currentCall?.app.name ?? "") \(formatClock(recorder.elapsed))"
             recordItem.title = "Stop Recording"
@@ -122,8 +172,68 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         detector.config = config
         pipeline.config = config
         actions.toast("Config reloaded")
+        checkSummarizer(toastWhenFine: true)
+    }
+    @objc private func showUnfiled() {
+        guard config.vault.isUsable else { actions.toast("No vault configured"); return }
+        unfiledPanel.onFile = { [weak self] session in
+            guard let self else { return }
+            self.fileDirectly.insert(session.id)
+            self.pipeline.fileOnly(session)
+        }
+        unfiledPanel.present(recordingsRoot: config.recordingsURL)
     }
     @objc private func processPending() { adoptUnfinishedSessions(force: true) }
+
+    /// Summarise (and file) finished recordings whose summary never came, oldest first.
+    @objc private func retrySummaries() {
+        let pending = Session.missingSummary(in: config.recordingsURL)
+        guard !pending.isEmpty else { actions.toast("Every finished recording has a summary"); return }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self else { return }
+            let problem = Summarizer(config: self.config.summarizer).problem()
+            DispatchQueue.main.async {
+                self.summarizerProblem = problem; self.refreshMenu()
+                if let problem { self.actions.toast("Not retried: \(problem)", seconds: 12); return }
+                self.actions.toast("Summarising \(pending.count) recording\(pending.count == 1 ? "" : "s") without a summary")
+                for s in pending { self.pipeline.summarizeOnly(s) }
+            }
+        }
+    }
+
+    /// Asks the summariser backend whether it can answer, off the main thread, and warns if not. The
+    /// warning stays in the menu until a later check passes.
+    private func checkSummarizer(toastWhenFine: Bool) {
+        let summarizer = Summarizer(config: config.summarizer)
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let problem = summarizer.problem()
+            DispatchQueue.main.async {
+                guard let self else { return }
+                let changed = problem != self.summarizerProblem
+                self.summarizerProblem = problem
+                self.refreshMenu()
+                if let problem {
+                    if changed { Log.warn("Summariser unavailable: \(problem)") }
+                    self.actions.toast("Summariser off: \(problem)", seconds: 12)
+                } else if toastWhenFine || changed {
+                    if changed { Log.info("Summariser reachable again") }
+                    if toastWhenFine { self.actions.toast("Summariser is ready") }
+                }
+            }
+        }
+    }
+
+    // Both toggles write straight to config.json so the choice survives a relaunch and a "Reload Config".
+    @objc private func toggleAutoRecord() {
+        config.autoRecord.toggle(); config.save(); detector.config = config; pipeline.config = config
+        actions.toast(config.autoRecord ? "Calls will be recorded without asking" : "Parley will ask before recording")
+        refreshMenu()
+    }
+    @objc private func toggleAutoStop() {
+        config.autoStopOnCallEnd.toggle(); config.save(); detector.config = config; pipeline.config = config
+        actions.toast(config.autoStopOnCallEnd ? "Recording stops when the call ends" : "Recording continues until you stop it")
+        refreshMenu()
+    }
 
     @objc private func toggleRecording() {
         if recorder.isRecording { stopRecording(reason: "menu") }
@@ -168,6 +278,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if config.playSound { NSSound(named: "Tink")?.play() }
         refreshMenu()
+        // While the call is still on there is time to start ollama; after it the note comes without a summary.
+        checkSummarizer(toastWhenFine: false)
     }
 
     private func callEnded() {

@@ -109,7 +109,9 @@ enum Diarizer {
             } else {
                 name = "Speaker \(unknownIndex)"; unknownIndex += 1
                 if let m { Log.info(String(format: "Speaker cluster %d weakly matched %@ (%.2f, %.0fs); asking", ci, m.name, m.score, seconds)) }
-                let longest = c.members.sorted { segs[$0].end - segs[$0].start > segs[$1].end - segs[$1].start }.prefix(3)
+                // Plenty of candidates: whisper's longest segments often span a pause, and the panel
+                // keeps only what is audible.
+                let longest = c.members.sorted { segs[$0].end - segs[$0].start > segs[$1].end - segs[$1].start }.prefix(8)
                 unknown.append(UnknownSpeaker(cluster: ci, label: name, centroid: c.centroid, seconds: seconds,
                                               samples: longest.map { (segs[$0].start, segs[$0].end) }, suggestion: m?.name))
             }

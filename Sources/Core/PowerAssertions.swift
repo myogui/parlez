@@ -13,6 +13,8 @@ struct PowerAssertion {
     var type: String
     var onBehalfOfPID: pid_t?
     var onBehalfOfName: String?
+    /// coreaudiod lists what the context holds: "audio-in", "audio-out", a device UID.
+    var resources: [String]
 }
 
 enum PowerAssertions {
@@ -32,7 +34,8 @@ enum PowerAssertions {
                 let type = a[kIOPMAssertionTypeKey as String] as? String ?? ""
                 let behalf = (a["AssertionOnBehalfOfPID"] as? NSNumber)?.int32Value
                 let behalfName = a["AssertionOnBehalfOfBundleID"] as? String
-                out.append(PowerAssertion(pid: pid, name: name, type: type, onBehalfOfPID: behalf, onBehalfOfName: behalfName))
+                let resources = (a["ResourcesUsed"] as? [Any])?.compactMap { $0 as? String } ?? []
+                out.append(PowerAssertion(pid: pid, name: name, type: type, onBehalfOfPID: behalf, onBehalfOfName: behalfName, resources: resources))
             }
         }
         return out
@@ -57,6 +60,16 @@ enum PowerAssertions {
             if a.name.lowercased().contains("audio") || a.name.lowercased().contains("com.apple.audio") || processName(a.pid) == "coreaudiod" {
                 pids.insert(b)
             }
+        }
+        return pids
+    }
+
+    /// PIDs that coreaudiod says hold an input (microphone) context. The device-level "running
+    /// somewhere" flag cannot tell Parley's own capture from the call's; this can.
+    static func microphoneUserPIDs(_ snapshot: [PowerAssertion]) -> Set<pid_t> {
+        var pids = Set<pid_t>()
+        for a in snapshot where a.resources.contains("audio-in") {
+            if let b = a.onBehalfOfPID { pids.insert(b) }
         }
         return pids
     }

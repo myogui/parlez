@@ -56,6 +56,7 @@ Sources/
     Recorder.swift            both, and the time offset between them
     WavWriter.swift           16 kHz mono in and out
     LevelMeter.swift
+    ClipTrimmer.swift         voiced parts of a sample clip
   Transcribe/Whisper.swift    whisper.cpp bridge
   Speakers/
     Voiceprints.swift
@@ -86,6 +87,8 @@ enough, because only a conferencing app names an assertion that way.
 `coreaudiod` takes out one power assertion per active audio context and tags it with
 `AssertionOnBehalfOfPID`. That is the only way macOS tells you which process is using the
 microphone. Use it to attribute audio to an app.
+
+Signal 1 is useless for deciding that a call has ended, because the recorder's own microphone capture keeps the input device "running" for the whole recording. With it, a call lasts until the app quits. Instead read `ResourcesUsed` on the coreaudiod assertions: an entry of `audio-in` names a process holding a microphone context. The call is live while one of those belongs to the call's app, either by a bundle id prefixed with the app's (Teams records in `com.microsoft.teams2.modulehost`) or by a parent chain that reaches the app's pid, or while a call assertion exists. The recorder itself appears in that list whenever its mic engine is up, which doubles as a check that the OS reports resources at all; when it does not, fall back to the device flag. `Parley --endtest` exercises this path without a call. The same list guards detection: a microphone held only by Parley processes (a `--selftest`, a second copy of the app) must not start a recording in a copy that is watching, or the stray recording then never ends.
 
 ## Traps
 
@@ -266,8 +269,8 @@ The app is ad-hoc signed, so every rebuild is a new app to macOS and permissions
 | Key | Default |
 |---|---|
 | `watchedApps` | Teams, Zoom, Webex, Slack, Discord, FaceTime, Skype, Chime, and browsers off by default |
-| `autoRecord` | `false`, on purpose |
-| `autoStopOnCallEnd` | `true` |
+| `autoRecord` | `false`, on purpose; a menu toggle |
+| `autoStopOnCallEnd` | `true`; a menu toggle |
 | `showOverlay` | `true` |
 | `minimumCallSeconds` | `45` |
 | `keepAudio` | `true` |
@@ -328,6 +331,8 @@ voices, match against saved voiceprints by cosine similarity, and ask about the 
 call. Name someone once and recognise them in every later call. Name people before summarising,
 so the model has something to attribute actions to.
 
+The sample played for an unknown voice must be trimmed to what is audible. Whisper stretches a segment's end over the pause that follows it, and clamps it to the chunk end, so the longest segments of a cluster are the ones with the most silence: an 8-second clip cut from them can hold half a second of speech. Gate on 20 ms frames against the clip's own peak, keep a short hangover and the gaps under 300 ms, and take segments until 8 seconds of voiced audio are gathered.
+
 ## CLI
 
 ```
@@ -339,6 +344,7 @@ Parley --summarize <folder>      redo just the summary
 Parley --identify <folder>       redo speaker identification and the summary
 Parley --file <folder>           redo just the filing into the vault
 Parley --overlay [seconds]       preview the recording capsule
+Parley --endtest                 record with a watched app idle, check the detector sees the call end
 ```
 
 ## What to verify before trusting it

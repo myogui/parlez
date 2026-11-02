@@ -27,7 +27,7 @@ swiftc "${SOURCES[@]}" \
   -L "$WC/build/src" -L "$WC/build/ggml/src" -L "$WC/build/ggml/src/ggml-metal" -L "$WC/build/ggml/src/ggml-blas" \
   -lwhisper -lggml -lggml-base -lggml-cpu -lggml-metal -lggml-blas -lc++ \
   -framework AppKit -framework AVFoundation -framework CoreAudio -framework AudioToolbox \
-  -framework IOKit -framework Metal -framework MetalKit -framework Accelerate -framework Foundation \
+  -framework IOKit -framework UserNotifications -framework Metal -framework MetalKit -framework Accelerate -framework Foundation \
   -Xlinker -no_warn_duplicate_libraries 2>&1 | grep -v '^$' || true
 [[ -x "$OUT/Parley" ]] || { echo "Build failed"; exit 1; }
 
