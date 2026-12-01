@@ -13,6 +13,7 @@ func usage() -> Never {
       Parley --taptest <file.wav>      play a file through afplay, tap it, compare
       Parley --transcribe <file.wav>   transcribe any wav
       Parley --process <folder>        redo everything from the audio
+      Parley --import <file|folder>    transcribe a recording made elsewhere (a phone): a file, or a folder holding one
       Parley --summarize <folder>      redo just the summary
       Parley --identify <folder>       redo speaker identification and the summary
       Parley --file <folder>           redo just the filing into the vault
@@ -257,6 +258,17 @@ case "--process":
     guard args.count > 1 else { usage() }
     let session = loadSession(args[1])
     runWithPanels(session) { $0.process(session, fromScratch: true) }
+
+case "--import":
+    guard args.count > 1 else { usage() }
+    let url = URL(fileURLWithPath: args[1].expandingTilde)
+    var isDir: ObjCBool = false
+    FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir)
+    let session: Session
+    do { session = isDir.boolValue ? try AudioImport.adopt(folder: url) : try AudioImport.importFile(url, into: Config.load().recordingsURL) }
+    catch { print("Import failed: \(error.localizedDescription)"); exit(1) }
+    print("Imported into \(session.directory)")
+    runWithPanels(session) { $0.process(session) }
 
 case "--summarize":
     guard args.count > 1 else { usage() }

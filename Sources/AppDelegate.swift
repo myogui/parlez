@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 
 /// Menu bar app wiring: detector -> prompt -> recorder -> pipeline, plus the menu.
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -13,6 +14,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let unfiledPanel = UnfiledNotesPanel()
     /// Sessions sent to filing from the Unfiled Notes window; they skip the notification.
     private var fileDirectly: Set<String> = []
+    /// Folders or files being converted, so a second "Process Unfinished" does not convert them twice.
+    private var importing: Set<String> = []
     private var namingPanel: SpeakerNamingPanel?
     private var filePanel: FileNotePanel?
     private var currentCall: CallDetector.DetectedCall?
@@ -133,6 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(NSMenuItem(title: "Open Notes Folder", action: #selector(openNotes), keyEquivalent: "o"))
         menu.addItem(NSMenuItem(title: "Open Recordings Folder", action: #selector(openRecordings), keyEquivalent: ""))
         menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: "Import Recording…", action: #selector(importRecording), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "Process Unfinished Recordings", action: #selector(processPending), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "Retry Missing Summaries", action: #selector(retrySummaries), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "Unfiled Notes…", action: #selector(showUnfiled), keyEquivalent: ""))
@@ -183,6 +187,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         unfiledPanel.present(recordingsRoot: config.recordingsURL)
     }
+    @objc private func importRecording() {
+        let panel = NSOpenPanel()
+        panel.title = "Import a recording"
+        panel.allowedContentTypes = AudioImport.extensions.compactMap { UTType(filenameExtension: $0) }
+        panel.allowsMultipleSelection = true
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK else { return }
+        let root = config.recordingsURL
+        for url in panel.urls { runImport(url.lastPathComponent, key: url.path) { try AudioImport.importFile(url, into: root) } }
+    }
+
+    /// Converts off the main thread (a three-hour file takes a while), then hands the session to the pipeline.
+    private func runImport(_ name: String, key: String, _ work: @escaping () throws -> Session) {
+        importing.insert(key)
+        actions.toast("Importing \(name)")
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = Result { try work() }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.importing.remove(key)
+                switch result {
+                case .success(let session): self.pipeline.process(session)
+                case .failure(let error):
+                    Log.error("Import failed for \(name): \(error.localizedDescription)")
+                    self.actions.toast("Import failed: \(error.localizedDescription)", seconds: 10)
+                }
+            }
+        }
+    }
+
     @objc private func processPending() { adoptUnfinishedSessions(force: true) }
 
     /// Summarise (and file) finished recordings whose summary never came, oldest first.
@@ -315,8 +349,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Anything on disk not marked done belongs to a process that is gone. Pick it up.
     private func adoptUnfinishedSessions(force: Bool = false) {
+        let folders = AudioImport.pending(in: config.recordingsURL).filter { !importing.contains($0.path) }
+        for folder in folders { runImport(folder.lastPathComponent, key: folder.path) { try AudioImport.adopt(folder: folder) } }
         let pending = Session.unfinished(in: config.recordingsURL)
-        guard !pending.isEmpty else { if force { actions.toast("Nothing to process") }; return }
+        guard !pending.isEmpty else { if force && folders.isEmpty { actions.toast("Nothing to process") }; return }
         for s in pending {
             if s.state == .recording {
                 // The writer never patched the wav headers. Repair from file size and treat as recorded.

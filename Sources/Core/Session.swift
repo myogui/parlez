@@ -71,6 +71,18 @@ final class Session: Codable {
         self.callPath = dir.appendingPathComponent("call.wav").path
     }
 
+    /// A session in a folder that already exists, for an imported recording.
+    init(adopting dir: URL, appName: String, startedAt: Date) {
+        self.id = dir.lastPathComponent
+        self.directory = dir.path
+        self.appName = appName
+        self.bundleID = ""
+        self.startedAt = startedAt
+        self.state = .recorded
+        self.micPath = dir.appendingPathComponent("mic.wav").path
+        self.callPath = dir.appendingPathComponent("call.wav").path
+    }
+
     required init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
