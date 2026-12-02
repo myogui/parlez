@@ -7,18 +7,22 @@ final class Recorder {
     private(set) var startRef = Date()
     private(set) var session: Session?
     var isRecording: Bool { session != nil }
+    private var micOn = true
     var onEvent: ((String) -> Void)? {
         didSet { mic.onEvent = onEvent; tap.onEvent = onEvent }
     }
 
     var elapsed: Double { Date().timeIntervalSince(startRef) }
 
-    func start(session: Session) throws {
+    /// `mic: false` records the app (or all output) alone, for playback where the mic would only pick
+    /// up the same sound again from the speakers.
+    func start(session: Session, mic micOn: Bool = true) throws {
         startRef = Date()
         self.session = session
+        self.micOn = micOn
         session.startedAt = startRef
         session.save()
-        try mic.start(url: URL(fileURLWithPath: session.micPath), startRef: startRef)
+        if micOn { try mic.start(url: URL(fileURLWithPath: session.micPath), startRef: startRef) }
         try tap.start(url: URL(fileURLWithPath: session.callPath), bundleID: session.bundleID, startRef: startRef)
         Log.info("Recording started: \(session.directory)")
     }
@@ -28,7 +32,7 @@ final class Recorder {
         guard let s = session else { return }
         session = nil
         let group = DispatchGroup()
-        group.enter(); mic.stop { group.leave() }
+        if micOn { group.enter(); mic.stop { group.leave() } }
         group.enter(); tap.stop { group.leave() }
         group.notify(queue: .main) { [self] in
             s.endedAt = Date()

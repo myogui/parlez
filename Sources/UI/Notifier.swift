@@ -13,6 +13,9 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
     private var handlers: [String: (Response) -> Void] = [:]
     private var expiries: [String: DispatchWorkItem] = [:]
+    /// An answer that comes after the pipeline moved on (or after a relaunch), with the session folder
+    /// the notification was about. The notification stays in Notification Center until then.
+    var onLateAnswer: ((Kind, String, Response) -> Void)?
 
     /// UNUserNotificationCenter traps without a bundle (a bare build/Parley binary).
     private var center: UNUserNotificationCenter? {
@@ -34,13 +37,18 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             intentIdentifiers: [], options: .customDismissAction)
         center.setNotificationCategories([speakers, filing])
         center.requestAuthorization(options: [.alert, .sound]) { ok, error in
-            if !ok { Log.warn("Notifications not allowed\(error.map { ": \($0.localizedDescription)" } ?? ""); Parley will open its panels directly") }
+            if !ok { Log.warn("Notifications not allowed\(error.map { ": \($0.localizedDescription)" } ?? ""); Parley will open its panels directly"); return }
+            center.getNotificationSettings { settings in
+                // Banners leave the screen after a few seconds; Alerts stay until answered.
+                if settings.alertStyle != .alert { Log.info("Notification style is \(settings.alertStyle == .banner ? "Banners" : "None"); Alerts keep the questions on screen") }
+            }
         }
     }
 
     /// Posts a notification and calls `handler` once on main: the action picked, `.open` when the body
     /// is clicked or notifications are off, `.dismiss` when closed, `onExpiry` after `expiry` seconds unanswered.
-    func ask(_ kind: Kind, title: String, body: String, expiry: TimeInterval, onExpiry: Response = .dismiss,
+    /// An expired notification stays in Notification Center; answering it then goes to `onLateAnswer`.
+    func ask(_ kind: Kind, session: Session, title: String, body: String, expiry: TimeInterval, onExpiry: Response = .dismiss,
              handler: @escaping (Response) -> Void) {
         guard let center else { handler(.open); return }
         center.getNotificationSettings { settings in
@@ -54,9 +62,9 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
                 content.body = body
                 content.sound = .default
                 content.categoryIdentifier = kind.rawValue
+                content.userInfo = ["session": session.directory]
                 self.handlers[id] = handler
                 let expire = DispatchWorkItem {
-                    center.removeDeliveredNotifications(withIdentifiers: [id])
                     Log.info("Notification unanswered after \(Int(expiry / 60)) min")
                     self.resolve(id, onExpiry)
                 }
@@ -87,9 +95,11 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         case "open", UNNotificationDefaultActionIdentifier: picked = .open
         default: picked = .dismiss
         }
+        let kind = Kind(rawValue: response.notification.request.content.categoryIdentifier)
+        let folder = response.notification.request.content.userInfo["session"] as? String
         DispatchQueue.main.async {
-            if self.handlers[id] == nil { Log.info("Notification answered after it expired; ignored") }
-            self.resolve(id, picked)
+            if self.handlers[id] != nil { self.resolve(id, picked) }
+            else if let kind, let folder { self.onLateAnswer?(kind, folder, picked) }
             completionHandler()
         }
     }

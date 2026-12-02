@@ -10,7 +10,7 @@ func usage() -> Never {
 
       Parley                           menu bar app
       Parley --selftest [seconds]      record both tracks briefly, report peak levels
-      Parley --taptest <file.wav>      play a file through afplay, tap it, compare
+      Parley --taptest <file.wav> [--all]  play a file through afplay, tap it (or all output), compare
       Parley --transcribe <file.wav>   transcribe any wav
       Parley --process <folder>        redo everything from the audio
       Parley --import <file|folder>    transcribe a recording made elsewhere (a phone): a file, or a folder holding one
@@ -186,7 +186,8 @@ func endTest() {
 }
 
 /// Plays a file through afplay, taps afplay, and compares audible seconds in versus out.
-func tapTest(file: String) {
+/// `all` taps everything the Mac plays (the Record Audio Output path) instead of afplay alone.
+func tapTest(file: String, all: Bool = false) {
     let path = file.expandingTilde
     guard let source = try? WavReader.read(path) else { print("Cannot read \(path)"); exit(1) }
     let sourceSeconds = Double(source.count) / kTargetSampleRate
@@ -204,7 +205,7 @@ func tapTest(file: String) {
     try! player.run()
     // Give CoreAudio a moment to register the process object, then tap it by pid.
     Thread.sleep(forTimeInterval: 0.3)
-    try! tap.start(url: outURL, bundleID: "pid:\(player.processIdentifier)", startRef: Date())
+    try! tap.start(url: outURL, bundleID: all ? ProcessTapRecorder.allOutput : "pid:\(player.processIdentifier)", startRef: Date())
     print(String(format: "Playing %.1fs (%.1fs audible) via afplay pid %d", sourceSeconds, sourceAudible, player.processIdentifier))
     let start = Date()
     _ = waitUntil({ !player.isRunning || Date().timeIntervalSince(start) > sourceSeconds + 10 }, timeout: sourceSeconds + 15)
@@ -235,7 +236,7 @@ case "--selftest":
 
 case "--taptest":
     guard args.count > 1 else { usage() }
-    tapTest(file: args[1])
+    tapTest(file: args[1], all: args.dropFirst(2).contains("--all"))
 
 case "--transcribe":
     guard args.count > 1 else { usage() }

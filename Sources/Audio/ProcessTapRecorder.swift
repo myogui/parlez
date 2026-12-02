@@ -72,6 +72,9 @@ final class ProcessTapRecorder {
 
     var seconds: Double { queue.sync { writer?.seconds ?? 0 } }
 
+    /// Bundle id that taps everything the Mac plays, except Parley: a recap, a video, a browser tab.
+    static let allOutput = "*"
+
     func start(url: URL, bundleID: String, startRef: Date) throws {
         writer = try WavWriter(url: url)
         self.bundleID = bundleID
@@ -108,7 +111,9 @@ final class ProcessTapRecorder {
     // MARK: Process discovery
 
     /// Audio process objects belonging to the app: same bundle prefix, or descended from one of its PIDs.
+    /// For `allOutput`, Parley's own objects: the ones the global tap leaves out.
     func processObjects() -> [AudioObjectID] {
+        let own = bundleID == ProcessTapRecorder.allOutput
         // "pid:1234" taps one process by PID (used by --taptest for afplay, which has no bundle id).
         let byPID = bundleID.hasPrefix("pid:") ? pid_t(bundleID.dropFirst(4)) : nil
         let rootPIDs: Set<pid_t> = byPID.map { [$0] } ?? Set(NSWorkspace.shared.runningApplications
@@ -124,6 +129,7 @@ final class ProcessTapRecorder {
         for o in objs {
             let bundle = AudioWatcher.stringProperty(o, kAudioProcessPropertyBundleID) ?? ""
             let pid = pid_t(bitPattern: AudioWatcher.uint32Property(o, kAudioProcessPropertyPID) ?? 0)
+            if own { if pid == getpid() { out.append(o) }; continue }
             var matches = byPID == nil && !bundleID.isEmpty && bundle.hasPrefix(bundleID)
             if !matches, pid > 0 {
                 var p: pid_t? = pid
@@ -143,12 +149,13 @@ final class ProcessTapRecorder {
     private func buildTap() {
         guard running else { return }
         let objs = processObjects()
-        guard !objs.isEmpty else {
+        let global = bundleID == ProcessTapRecorder.allOutput
+        guard global || !objs.isEmpty else {
             Log.warn("Tap: no audio processes found for \(bundleID); will retry")
             tappedObjects = []
             return
         }
-        let desc = CATapDescription(stereoMixdownOfProcesses: objs)
+        let desc = global ? CATapDescription(stereoGlobalTapButExcludeProcesses: objs) : CATapDescription(stereoMixdownOfProcesses: objs)
         desc.isPrivate = true
         desc.muteBehavior = CATapMuteBehavior(rawValue: 0)!   // CATapUnmuted: muting would stop the user hearing the call
         desc.name = "Parley tap"

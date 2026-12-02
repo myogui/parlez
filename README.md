@@ -20,6 +20,8 @@ reset.
 Settings live in `~/.config/parley/config.json` and reload from the menu. By default Parley asks before recording a detected call and stops when the call ends; both are toggles in the menu ("Auto-record Calls", "Auto-stop When Call Ends") and `autoRecord` / `autoStopOnCallEnd` in the config. Notes go to
 `~/Documents/Parley`, audio and segments to `~/Documents/Parley/Recordings/<session>/`.
 
+To record something you play rather than a call, such as a Teams meeting recap or a video, pick **Record Audio Output** in the menu. Parley then records everything the Mac plays, leaves the microphone off so the sound from your speakers is not picked up twice, and keeps going until you stop it from the menu or the overlay. **Import Recording…** takes a file recorded elsewhere, such as on a phone, and Parley also picks up any folder in Recordings that holds an audio file and no `session.json`.
+
 Parley does not start ollama; run it as a service (`brew services start ollama`) so it survives a reboot. If the summariser cannot be reached, a warning appears at launch, when a recording starts, and when a note finishes without a summary, and it stays in the menu until a check passes. A note without a summary is not filed into the vault. Once ollama is back, "Retry Missing Summaries" in the menu summarises and files every finished recording that has none; `Parley --check` reports the same from a terminal.
 
 ## CLI

@@ -12,8 +12,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let overlay = RecordingOverlay()
     private let notifier = Notifier()
     private let unfiledPanel = UnfiledNotesPanel()
-    /// Sessions sent to filing from the Unfiled Notes window; they skip the notification.
-    private var fileDirectly: Set<String> = []
+    /// Sessions the user is acting on right now (Unfiled Notes window, a late notification answer); they skip the notification.
+    private var askDirectly: Set<String> = []
     /// Folders or files being converted, so a second "Process Unfinished" does not convert them twice.
     private var importing: Set<String> = []
     private var namingPanel: SpeakerNamingPanel?
@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var pipelineStatus = ""
     private let statusMenuItem = NSMenuItem(title: "Idle", action: nil, keyEquivalent: "")
     private let recordItem = NSMenuItem(title: "Start Recording", action: #selector(toggleRecording), keyEquivalent: "r")
+    private let recordOutputItem = NSMenuItem(title: "Record Audio Output", action: #selector(recordOutput), keyEquivalent: "")
     private let autoRecordItem = NSMenuItem(title: "Auto-record Calls", action: #selector(toggleAutoRecord), keyEquivalent: "")
     private let autoStopItem = NSMenuItem(title: "Auto-stop When Call Ends", action: #selector(toggleAutoStop), keyEquivalent: "")
     /// Shown under the status while the summariser backend is down, so the warning outlives the toast.
@@ -53,18 +54,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Both questions arrive as system notifications; the panels open only when asked for (or when
         // notifications are off). 14 minutes unanswered counts as a dismiss, before the pipeline's 15.
         notifier.start()
+        notifier.onLateAnswer = { [weak self] kind, folder, response in self?.lateAnswer(kind, folder: folder, response) }
         pipeline.speakerNamer = { [weak self] session, result, done in
             guard let self else { done([:]); return }
             let n = result.unknown.count
-            self.notifier.ask(.speakers, title: "\(n) unknown voice\(n == 1 ? "" : "s") on the \(session.appName) call",
-                              body: "Name them so Parley recognises them next time.", expiry: 14 * 60) { response in
-                guard response == .open else { done([:]); return }
+            let present = {
                 let panel = SpeakerNamingPanel()
                 self.namingPanel = panel
                 panel.present(session: session, result: result, knownNames: self.pipeline.store.names) { names in
                     self.namingPanel = nil
                     done(names)
                 }
+            }
+            // A late "Name Voices…" reruns the meeting with the user at the screen: open the panel straight away.
+            if self.askDirectly.contains(session.id) { present(); return }
+            self.notifier.ask(.speakers, session: session, title: "\(n) unknown voice\(n == 1 ? "" : "s") on the \(session.appName) call",
+                              body: "Name them so Parley recognises them next time.", expiry: 14 * 60) { response in
+                if response == .open { present() } else { done([:]) }
             }
         }
         pipeline.noteFiler = { [weak self] session, request, done in
@@ -77,12 +83,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     done(choice)
                 }
             }
-            // Picked from the Unfiled Notes window: the user is there, so open the panel straight away.
-            if self.fileDirectly.remove(session.id) != nil { present(); return }
+            // Picked from the Unfiled Notes window or a late answer: the user is there, so open the panel straight away.
+            if self.askDirectly.remove(session.id) != nil { present(); return }
             let choice = Vault.defaultChoice(request)
             let into = choice.existingPath.flatMap { p in request.candidates.first { $0.path == p }?.title } ?? "new note \(request.newTitle)"
             let project = choice.project.map { ", linked to \($0)" } ?? ", no project"
-            self.notifier.ask(.filing, title: "File \(session.title ?? session.appName)?",
+            self.notifier.ask(.filing, session: session, title: "File \(session.title ?? session.appName)?",
                               body: "Save into \(into)\(project). Choose… to pick another note or project.",
                               expiry: 14 * 60, onExpiry: .primary) { response in
                 switch response {
@@ -130,6 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(summarizerItem)
         menu.addItem(.separator())
         menu.addItem(recordItem)
+        menu.addItem(recordOutputItem)
         menu.addItem(autoRecordItem)
         menu.addItem(autoStopItem)
         menu.addItem(.separator())
@@ -155,13 +162,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         summarizerItem.isHidden = summarizerProblem == nil
         summarizerItem.title = summarizerProblem.map { "⚠︎ Summariser off: " + $0 } ?? ""
         if recorder.isRecording {
-            statusMenuItem.title = "Recording \(currentCall?.app.name ?? "") \(formatClock(recorder.elapsed))"
+            statusMenuItem.title = "Recording \(currentCall?.app.name ?? "audio output") \(formatClock(recorder.elapsed))"
             recordItem.title = "Stop Recording"
+            recordOutputItem.isHidden = true
             statusItem.button?.image = NSImage(systemSymbolName: "record.circle.fill", accessibilityDescription: "Recording")
             statusItem.button?.contentTintColor = .systemRed
         } else {
             statusMenuItem.title = pipelineStatus.isEmpty ? (detector?.status ?? "Idle") : pipelineStatus
             recordItem.title = "Start Recording"
+            recordOutputItem.isHidden = false
             statusItem.button?.image = NSImage(systemSymbolName: pipelineStatus.isEmpty ? "waveform.circle" : "waveform.circle.fill", accessibilityDescription: "Parley")
             statusItem.button?.contentTintColor = nil
         }
@@ -182,11 +191,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard config.vault.isUsable else { actions.toast("No vault configured"); return }
         unfiledPanel.onFile = { [weak self] session in
             guard let self else { return }
-            self.fileDirectly.insert(session.id)
+            self.askDirectly.insert(session.id)
             self.pipeline.fileOnly(session)
         }
         unfiledPanel.present(recordingsRoot: config.recordingsURL)
     }
+    /// The pipeline has moved on: placeholders kept, or the note filed into the suggestion. "Name Voices…"
+    /// reruns identification and the summary (filing merges into the same note, without duplicates);
+    /// "Choose…" redoes the filing. Saving or dismissing late changes nothing.
+    private func lateAnswer(_ kind: Notifier.Kind, folder: String, _ response: Notifier.Response) {
+        guard response == .open else { return }
+        guard let session = Session.load(directory: URL(fileURLWithPath: folder, isDirectory: true)) else {
+            actions.toast("That recording is gone", seconds: 5); return
+        }
+        guard ![.recording, .transcribing, .identifying, .writing, .summarizing].contains(session.state) else {
+            actions.toast("Still processing that meeting; answer when it asks again", seconds: 6); return
+        }
+        askDirectly.insert(session.id)
+        switch kind {
+        case .speakers:
+            guard session.loadSegments() != nil else { askDirectly.remove(session.id); return }
+            Log.info("Late answer: naming voices for \(session.id)")
+            session.summary = nil
+            session.state = .transcribed
+            session.save()
+            pipeline.process(session)
+        case .filing:
+            Log.info("Late answer: filing \(session.id)")
+            pipeline.fileOnly(session)
+        }
+    }
+
     @objc private func importRecording() {
         let panel = NSOpenPanel()
         panel.title = "Import a recording"
@@ -295,15 +330,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func startRecording(_ call: CallDetector.DetectedCall) {
         guard !recorder.isRecording else { return }
         let session = Session(appName: call.app.name, bundleID: call.app.bundleID, recordingsRoot: config.recordingsURL)
+        guard begin(session, mic: true) else { return }
+        currentCall = call
+        detector.markCallActive(call)
+        afterStart()
+    }
+
+    /// Everything the Mac plays, no mic, no call to watch: runs until stopped from the menu or the overlay.
+    @objc private func recordOutput() {
+        guard !recorder.isRecording else { return }
+        let session = Session(appName: "Audio output", bundleID: ProcessTapRecorder.allOutput, recordingsRoot: config.recordingsURL)
+        guard begin(session, mic: false) else { return }
+        actions.toast("Recording what the Mac plays. Stop it from the menu.", seconds: 6)
+        afterStart()
+    }
+
+    private func begin(_ session: Session, mic: Bool) -> Bool {
         do {
-            try recorder.start(session: session)
+            try recorder.start(session: session, mic: mic)
+            return true
         } catch {
             Log.error("Could not start recording: \(error)")
             actions.toast("Could not start recording: \(error.localizedDescription)", seconds: 8)
-            return
+            return false
         }
-        currentCall = call
-        detector.markCallActive(call)
+    }
+
+    private func afterStart() {
         if config.showOverlay {
             overlay.levels = { [weak self] in (self?.recorder.mic.meter.level ?? 0, self?.recorder.tap.meter.level ?? 0) }
             overlay.elapsed = { [weak self] in self?.recorder.elapsed ?? 0 }
@@ -357,7 +410,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if s.state == .recording {
                 // The writer never patched the wav headers. Repair from file size and treat as recorded.
                 repairWavHeader(s.micPath); repairWavHeader(s.callPath)
-                s.endedAt = s.startedAt.addingTimeInterval(WavReader.duration(of: s.micPath) ?? 0)
+                // An output recording has no mic track; the longer track is the recording's length.
+                s.endedAt = s.startedAt.addingTimeInterval(max(WavReader.duration(of: s.micPath) ?? 0, WavReader.duration(of: s.callPath) ?? 0))
                 if s.durationSeconds < config.minimumCallSeconds {
                     s.set(.discarded); continue
                 }
