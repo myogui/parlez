@@ -8,6 +8,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var detector: CallDetector!
     private var pipeline: Pipeline!
     private let recorder = Recorder()
+    /// Rebuilt on config reload; the one following the current call keeps running until it stops.
+    private lazy var live = LiveTranscriber(config: config)
     private let actions = ActionPanel()
     private let overlay = RecordingOverlay()
     private let notifier = Notifier()
@@ -25,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let recordOutputItem = NSMenuItem(title: "Record Audio Output", action: #selector(recordOutput), keyEquivalent: "")
     private let autoRecordItem = NSMenuItem(title: "Auto-record Calls", action: #selector(toggleAutoRecord), keyEquivalent: "")
     private let autoStopItem = NSMenuItem(title: "Auto-stop When Call Ends", action: #selector(toggleAutoStop), keyEquivalent: "")
+    private let liveItem = NSMenuItem(title: "Live Transcript", action: #selector(toggleLive), keyEquivalent: "")
     /// Shown under the status while the summariser backend is down, so the warning outlives the toast.
     private let summarizerItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private var summarizerProblem: String?
@@ -139,6 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(recordOutputItem)
         menu.addItem(autoRecordItem)
         menu.addItem(autoStopItem)
+        menu.addItem(liveItem)
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Open Notes Folder", action: #selector(openNotes), keyEquivalent: "o"))
         menu.addItem(NSMenuItem(title: "Open Recordings Folder", action: #selector(openRecordings), keyEquivalent: ""))
@@ -159,6 +163,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func refreshMenu() {
         autoRecordItem.state = config.autoRecord ? .on : .off
         autoStopItem.state = config.autoStopOnCallEnd ? .on : .off
+        liveItem.state = config.live.enabled ? .on : .off
         summarizerItem.isHidden = summarizerProblem == nil
         summarizerItem.title = summarizerProblem.map { "⚠︎ Summariser off: " + $0 } ?? ""
         if recorder.isRecording {
@@ -184,6 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         config = Config.load()
         detector.config = config
         pipeline.config = config
+        if !recorder.isRecording { live = LiveTranscriber(config: config) }
         actions.toast("Config reloaded")
         checkSummarizer(toastWhenFine: true)
     }
@@ -304,6 +310,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         refreshMenu()
     }
 
+    @objc private func toggleLive() {
+        config.live.enabled.toggle(); config.save(); detector.config = config; pipeline.config = config
+        if !recorder.isRecording { live = LiveTranscriber(config: config) }
+        else if config.live.enabled, let s = recorder.session { live.start(session: s, mic: s.micPath.isEmpty == false && FileManager.default.fileExists(atPath: s.micPath)) }
+        actions.toast(config.live.enabled ? "Live transcript on: \(LiveTranscriber.directory(config).path)" : "Live transcript off from the next call")
+        refreshMenu()
+    }
+
     @objc private func toggleRecording() {
         if recorder.isRecording { stopRecording(reason: "menu") }
         else {
@@ -348,6 +362,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func begin(_ session: Session, mic: Bool) -> Bool {
         do {
             try recorder.start(session: session, mic: mic)
+            if config.live.enabled { live.start(session: session, mic: mic) }
             return true
         } catch {
             Log.error("Could not start recording: \(error)")
@@ -383,7 +398,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         currentCall = nil
         pipelineStatus = "Finishing recording"
         refreshMenu()
+        let following = live
         recorder.stop { [weak self] session in
+            // The wavs are closed: the live transcript reads the last of them, then ends.
+            following.stop()
             guard let self else { return }
             if self.config.playSound { NSSound(named: "Pop")?.play() }
             if session.durationSeconds < self.config.minimumCallSeconds {

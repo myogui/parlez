@@ -17,6 +17,7 @@ func usage() -> Never {
       Parley --summarize <folder>      redo just the summary
       Parley --identify <folder>       redo speaker identification and the summary
       Parley --file <folder>           redo just the filing into the vault
+      Parley --live <folder>           replay a recording through the live transcript, chunk by chunk
       Parley --check                   is the summariser backend (ollama) reachable, and what to do if not
       Parley --overlay [seconds]       preview the recording capsule
       Parley --endtest                 record with a watched app idle, check the detector sees the call end
@@ -286,6 +287,17 @@ case "--identify":
     session.save()
     runWithPanels(session) { $0.process(session, fromScratch: false) }
 
+case "--live":
+    guard args.count >= 2 else { usage() }
+    let session = loadSession(args[1])
+    let cfg = Config.load()
+    let hasMic = FileManager.default.fileExists(atPath: session.micPath)
+    let t0 = Date()
+    do {
+        let url = try LiveTranscriber(config: cfg).replay(session: session, mic: hasMic)
+        print(String(format: "Live transcript in %.0fs: %@", Date().timeIntervalSince(t0), url.path))
+        exit(0)
+    } catch { print("Live replay failed: \(error.localizedDescription)"); exit(1) }
 case "--check":
     let config = Config.load()
     let summarizer = Summarizer(config: config.summarizer)

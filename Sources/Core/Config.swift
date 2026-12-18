@@ -96,6 +96,27 @@ struct SpeakersConfig: Codable {
     }
 }
 
+/// A transcript written while the call is on, for something else to follow. Off by default.
+struct LiveConfig: Codable {
+    var enabled = false
+    /// How often the new audio is transcribed. Shorter is fresher and costs more GPU during the call.
+    var intervalSeconds = 20.0
+    /// Where `<session>.jsonl` and the `current` pointer go.
+    var directory = "~/Documents/Parley/Live"
+    /// Empty uses whisper.modelPath. A smaller model here keeps the Mac responsive during the call.
+    var modelPath = ""
+
+    init() {}
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = LiveConfig()
+        enabled = (try? c.decode(Bool.self, forKey: .enabled)) ?? d.enabled
+        intervalSeconds = (try? c.decode(Double.self, forKey: .intervalSeconds)) ?? d.intervalSeconds
+        directory = (try? c.decode(String.self, forKey: .directory)) ?? d.directory
+        modelPath = (try? c.decode(String.self, forKey: .modelPath)) ?? d.modelPath
+    }
+}
+
 /// An Obsidian vault to file finished notes into. Off until meetingsDirectory is set.
 struct VaultConfig: Codable {
     var enabled = false
@@ -170,6 +191,7 @@ struct Config: Codable {
     var summarizer = SummarizerConfig()
     var speakers = SpeakersConfig()
     var vault = VaultConfig()
+    var live = LiveConfig()
 
     init() {}
     init(from decoder: Decoder) throws {
@@ -194,6 +216,7 @@ struct Config: Codable {
         summarizer = (try? c.decode(SummarizerConfig.self, forKey: .summarizer)) ?? d.summarizer
         speakers = (try? c.decode(SpeakersConfig.self, forKey: .speakers)) ?? d.speakers
         vault = (try? c.decode(VaultConfig.self, forKey: .vault)) ?? d.vault
+        live = (try? c.decode(LiveConfig.self, forKey: .live)) ?? d.live
     }
 
     // MARK: Paths
@@ -230,6 +253,13 @@ struct Config: Codable {
 
     var resolvedModelPath: String {
         let p = whisper.modelPath.expandingTilde
+        if p.hasPrefix("/") { return p }
+        return Config.rootDirectory.appendingPathComponent(p).path
+    }
+
+    var resolvedLiveModelPath: String {
+        let p = live.modelPath.expandingTilde
+        if p.isEmpty { return resolvedModelPath }
         if p.hasPrefix("/") { return p }
         return Config.rootDirectory.appendingPathComponent(p).path
     }

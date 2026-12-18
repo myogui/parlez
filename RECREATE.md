@@ -287,6 +287,14 @@ The app is ad-hoc signed, so every rebuild is a new app to macOS and permissions
 | `speakers.embedderCommand` | empty, which leaves the far side unsplit |
 | `vault.enabled` | `false`; set `meetingsDirectory`, `projectsDirectory`, `contactsDirectory` to file into an Obsidian vault |
 | `vault.askBeforeFiling` | `true`, shows the panel; `false` files into the preselected note |
+| `live.enabled` | `false`; a menu toggle ("Live Transcript") |
+| `live.intervalSeconds` | `20` |
+| `live.directory` | `~/Documents/Parley/Live` |
+| `live.modelPath` | empty, which uses `whisper.modelPath` |
+
+### Live transcript
+
+With `live.enabled`, `LiveTranscriber` follows the recording while it runs, for another program to read. It never touches the recorder. Every `intervalSeconds` it reads what each wav gained on disk, after the 44-byte header and by file size, since the header is only patched on close. It cuts at the end when the last 300 ms are quiet, else at the quietest 200 ms of the last 4 s, else waits, and cuts a monologue anyway once it is two and a half intervals long. Each cut is transcribed with its own whisper model in one call, cleaned by `TranscriptFilter`, and appended to `<live.directory>/<session id>.jsonl` as `{t, end, clock, track, speaker, text, language}`, between a `start` and an `end` event line. `current` in that directory holds the path of the file being written; it is removed at the end only if it still points at that file. When the recording stops, the remainder is transcribed after the recorder has closed the wavs. The post-call pipeline does not read any of it. `helpers/live_follow.sh` waits for `current`, prints one line per segment and exits on the `end` event.
 
 ## Output
 
@@ -343,6 +351,7 @@ Parley --process <folder>        redo everything from the audio
 Parley --summarize <folder>      redo just the summary
 Parley --identify <folder>       redo speaker identification and the summary
 Parley --file <folder>           redo just the filing into the vault
+Parley --live <folder>           replay a recording through the live transcript, chunk by chunk
 Parley --overlay [seconds]       preview the recording capsule
 Parley --endtest                 record with a watched app idle, check the detector sees the call end
 ```

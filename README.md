@@ -34,6 +34,7 @@ Parley --process <folder>        redo everything from the audio in a recording f
 Parley --summarize <folder>      redo just the summary
 Parley --identify <folder>       redo speaker identification and the summary
 Parley --file <folder>           redo just the filing into the vault
+Parley --live <folder>           replay a recording through the live transcript, chunk by chunk
 Parley --overlay [seconds]       preview the recording capsule
 Parley --endtest                 record with a watched app idle, check the detector sees the call end
 ```
@@ -71,6 +72,21 @@ With a `vault` section in the config, a finished summary is filed into your meet
 Both post-call questions arrive as macOS notifications rather than windows: "N unknown voices" with **Name Voices…** (opens the naming panel) or **Dismiss**, and "File <title>?" with **Save** (files into the preselected note and project shown in the notification), **Choose…** (opens the filing panel) or **Dismiss**. Clicking the notification itself opens the panel. If you leave the filing notification for 14 minutes, Parley saves into the suggested note and project; an unanswered voices notification keeps the placeholders. **Unfiled Notes…** in the menu lists every summarised meeting that never reached the vault, newest first: **File…** opens the filing panel for it, **Hide** takes it off the list for good. Set Parley to "Alerts" in System Settings › Notifications to keep them on screen until answered. When notifications are not allowed, the panels open directly as before.
 
 `askBeforeFiling: false` files silently into the preselected note, or a new one. `Parley --file <folder>` redoes the filing for a recording whose summary exists; it offers the note it was filed into before, and filing twice does not duplicate anything.
+
+## Live transcript
+
+Tick **Live Transcript** in the menu (`live.enabled`) and Parley also transcribes the call while it is on: every 20 seconds it takes what each track gained, cuts it at a pause, and appends the lines to `~/Documents/Parley/Live/<session>.jsonl`, about half a minute behind the conversation. `~/Documents/Parley/Live/current` holds the path of the file being written while a call is recorded. The note after the call is made exactly as before, from the full recording.
+
+`helpers/live_follow.sh` waits for a call, prints `[HH:MM:SS] Speaker: text` per line, and exits when the call ends. A Claude Code session runs it under its Monitor tool (the `call-assist` skill in `~/.claude/skills/`) to check what is said against the vault during the call. `Parley --live <folder>` replays a finished recording the same way, to test the cut points or a smaller `live.modelPath`.
+
+```json
+"live": {
+  "enabled": true,
+  "intervalSeconds": 20,
+  "directory": "~/Documents/Parley/Live",
+  "modelPath": ""
+}
+```
 
 ## Layout
 
