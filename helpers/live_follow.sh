@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Follows Parley's live transcript: waits for a call, prints one line per segment as
+# Follows Parlez's live transcript: waits for a call, prints one line per segment as
 # "[HH:MM:SS] Speaker: text", and exits when the call ends. Meant for Claude Code's Monitor tool.
 #
 #   helpers/live_follow.sh [live directory] [--from-start]
@@ -7,7 +7,7 @@
 # Without --from-start, a call already in progress is followed from its current end, so a restarted
 # follower does not replay what it has seen.
 set -u
-DIR="${1:-$HOME/Documents/Parley/Live}"
+DIR="${1:-$HOME/Documents/Parlez/Live}"
 FROM_START="${2:-}"
 POINTER="$DIR/current"
 

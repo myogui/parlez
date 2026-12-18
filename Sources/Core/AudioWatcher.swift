@@ -6,7 +6,7 @@ import CoreAudio
 final class AudioWatcher {
     var onChange: (() -> Void)?
     private var listenedDevices: [AudioObjectID] = []
-    private let queue = DispatchQueue(label: "parley.audiowatcher")
+    private let queue = DispatchQueue(label: "parlez.audiowatcher")
     private var ignored: [String]
 
     init(ignoredSubstrings: [String]) {

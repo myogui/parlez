@@ -33,6 +33,6 @@ if [[ ! -f "$MODEL" ]]; then
   fi
 fi
 
-echo "== Building Parley =="
+echo "== Building Parlez =="
 scripts/build.sh
-echo "Done. Run: open build/Parley.app"
+echo "Done. Run: open build/Parlez.app"

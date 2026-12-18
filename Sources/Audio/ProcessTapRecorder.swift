@@ -25,8 +25,8 @@ final class ProcessTapRecorder {
     var droppedFrames: Int { ring.dropped }
     var onEvent: ((String) -> Void)?
 
-    private let queue = DispatchQueue(label: "parley.tap")
-    private let ioQueue = DispatchQueue(label: "parley.tap.io", qos: .userInteractive)
+    private let queue = DispatchQueue(label: "parlez.tap")
+    private let ioQueue = DispatchQueue(label: "parlez.tap.io", qos: .userInteractive)
     private let ring = RingBuffer(capacity: 96_000 * 30)
     private let scratchCapacity = 32_768
     private let scratch: UnsafeMutablePointer<Float>
@@ -72,7 +72,7 @@ final class ProcessTapRecorder {
 
     var seconds: Double { queue.sync { writer?.seconds ?? 0 } }
 
-    /// Bundle id that taps everything the Mac plays, except Parley: a recap, a video, a browser tab.
+    /// Bundle id that taps everything the Mac plays, except Parlez: a recap, a video, a browser tab.
     static let allOutput = "*"
 
     func start(url: URL, bundleID: String, startRef: Date) throws {
@@ -111,7 +111,7 @@ final class ProcessTapRecorder {
     // MARK: Process discovery
 
     /// Audio process objects belonging to the app: same bundle prefix, or descended from one of its PIDs.
-    /// For `allOutput`, Parley's own objects: the ones the global tap leaves out.
+    /// For `allOutput`, Parlez's own objects: the ones the global tap leaves out.
     func processObjects() -> [AudioObjectID] {
         let own = bundleID == ProcessTapRecorder.allOutput
         // "pid:1234" taps one process by PID (used by --taptest for afplay, which has no bundle id).
@@ -158,7 +158,7 @@ final class ProcessTapRecorder {
         let desc = global ? CATapDescription(stereoGlobalTapButExcludeProcesses: objs) : CATapDescription(stereoMixdownOfProcesses: objs)
         desc.isPrivate = true
         desc.muteBehavior = CATapMuteBehavior(rawValue: 0)!   // CATapUnmuted: muting would stop the user hearing the call
-        desc.name = "Parley tap"
+        desc.name = "Parlez tap"
         var tap = AudioObjectID(kAudioObjectUnknown)
         var status = AudioHardwareCreateProcessTap(desc, &tap)
         guard status == noErr, tap != kAudioObjectUnknown else {
@@ -184,8 +184,8 @@ final class ProcessTapRecorder {
         }
         let outRate = AudioWatcher.nominalSampleRate(outDev) ?? 0
         let description: [String: Any] = [
-            kAudioAggregateDeviceUIDKey: "com.parley.aggregate.\(UUID().uuidString)",
-            kAudioAggregateDeviceNameKey: "Parley capture",
+            kAudioAggregateDeviceUIDKey: "com.parlez.aggregate.\(UUID().uuidString)",
+            kAudioAggregateDeviceNameKey: "Parlez capture",
             kAudioAggregateDeviceIsPrivateKey: true,
             kAudioAggregateDeviceIsStackedKey: false,
             kAudioAggregateDeviceMainSubDeviceKey: outUID,

@@ -18,8 +18,8 @@ final class MicRecorder {
     private(set) var paddedSeconds = 0.0
     var onEvent: ((String) -> Void)?
 
-    private let queue = DispatchQueue(label: "parley.mic.engine")
-    private let writerQueue = DispatchQueue(label: "parley.mic.writer")
+    private let queue = DispatchQueue(label: "parlez.mic.engine")
+    private let writerQueue = DispatchQueue(label: "parlez.mic.writer")
     private var engine: AVAudioEngine?
     private var observer: NSObjectProtocol?
     private var writer: WavWriter?
@@ -50,7 +50,7 @@ final class MicRecorder {
         needsPad = true
         queue.async { [weak self] in self?.buildEngine() }
 
-        let wd = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "parley.mic.watchdog"))
+        let wd = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "parlez.mic.watchdog"))
         wd.schedule(deadline: .now() + 2, repeating: 2)
         wd.setEventHandler { [weak self] in self?.checkHealth() }
         wd.resume()

@@ -19,7 +19,7 @@ enum AudioImport {
     /// the source; otherwise the file's creation date and name do.
     static func adopt(folder: URL) throws -> Session {
         guard let audio = audioFile(in: folder) else {
-            throw NSError(domain: "Parley", code: 50, userInfo: [NSLocalizedDescriptionKey: "No audio file in \(folder.lastPathComponent)"])
+            throw NSError(domain: "Parlez", code: 50, userInfo: [NSLocalizedDescriptionKey: "No audio file in \(folder.lastPathComponent)"])
         }
         let name = folder.lastPathComponent
         var started = creationDate(audio)
@@ -70,12 +70,12 @@ enum AudioImport {
         do {
             try WavReader.write(try WavReader.read(src.path), to: dst)
         } catch {
-            throw NSError(domain: "Parley", code: 51, userInfo: [NSLocalizedDescriptionKey:
+            throw NSError(domain: "Parlez", code: 51, userInfo: [NSLocalizedDescriptionKey:
                 "Cannot read \(src.lastPathComponent): \(error.localizedDescription)\(Embedder.resolve("ffmpeg") == nil ? ". Installing ffmpeg (brew install ffmpeg) may help" : "")"])
         }
     }
 
-    /// The largest audio file in the folder that is not one of Parley's own tracks.
+    /// The largest audio file in the folder that is not one of Parlez's own tracks.
     private static func audioFile(in dir: URL) -> URL? {
         let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey])) ?? []
         return files.filter { extensions.contains($0.pathExtension.lowercased()) && !["mic.wav", "call.wav"].contains($0.lastPathComponent) }

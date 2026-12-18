@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Speaker embeddings for Parley. JSON in, JSON out.
+"""Speaker embeddings for Parlez. JSON in, JSON out.
 
     stdin   {"wav": "/path/call.wav", "segments": [[0.0, 6.04], [6.04, 10.2]]}
     stdout  {"embeddings": [[...], [...]]}
@@ -14,7 +14,7 @@ training recipe. Python and ONNX stay here so the Swift build never sees them.
 Setup:
     python3 -m pip install onnxruntime numpy
     python3 helpers/embed_speakers.py --download        # fetches the model next to this script
-Then in ~/.config/parley/config.json:
+Then in ~/.config/parlez/config.json:
     "speakers": { "embedderCommand": ["python3", "/absolute/path/helpers/embed_speakers.py"] }
 """
 import json

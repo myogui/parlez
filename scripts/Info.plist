@@ -2,10 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleExecutable</key><string>Parley</string>
-  <key>CFBundleIdentifier</key><string>com.parley.app</string>
-  <key>CFBundleName</key><string>Parley</string>
-  <key>CFBundleDisplayName</key><string>Parley</string>
+  <key>CFBundleExecutable</key><string>Parlez</string>
+  <key>CFBundleIdentifier</key><string>com.parlez.app</string>
+  <key>CFBundleName</key><string>Parlez</string>
+  <key>CFBundleDisplayName</key><string>Parlez</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>CFBundleVersion</key><string>1</string>
@@ -14,9 +14,9 @@
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Parley records your side of meetings from the microphone.</string>
+  <string>Parlez records your side of meetings from the microphone.</string>
   <key>NSAudioCaptureUsageDescription</key>
-  <string>Parley records the other side of meetings from the meeting app's audio.</string>
-  <key>ParleyRootPath</key><string>@ROOT@</string>
+  <string>Parlez records the other side of meetings from the meeting app's audio.</string>
+  <key>ParlezRootPath</key><string>@ROOT@</string>
 </dict>
 </plist>

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Settings in ~/.config/parley/config.json.
+/// Settings in ~/.config/parlez/config.json.
 ///
 /// Every struct decodes key by key with a fallback to its default. The synthesised decoder throws on
 /// the first missing key, which means adding one setting would make every config already on disk fail
@@ -102,7 +102,7 @@ struct LiveConfig: Codable {
     /// How often the new audio is transcribed. Shorter is fresher and costs more GPU during the call.
     var intervalSeconds = 20.0
     /// Where `<session>.jsonl` and the `current` pointer go.
-    var directory = "~/Documents/Parley/Live"
+    var directory = "~/Documents/Parlez/Live"
     /// Empty uses whisper.modelPath. A smaller model here keeps the Mac responsive during the call.
     var modelPath = ""
 
@@ -184,9 +184,9 @@ struct Config: Codable {
     var autoDismissSeconds = 30.0
     var cooldownMinutes = 20.0
     var keepAudio = true
-    var notesDirectory = "~/Documents/Parley"
-    var recordingsDirectory = "~/Documents/Parley/Recordings"
-    var ignoredInputDeviceSubstrings = ["BlackHole", "Loopback", "Soundflower", "Multi-Output", "VB-Cable", "Parley"]
+    var notesDirectory = "~/Documents/Parlez"
+    var recordingsDirectory = "~/Documents/Parlez/Recordings"
+    var ignoredInputDeviceSubstrings = ["BlackHole", "Loopback", "Soundflower", "Multi-Output", "VB-Cable", "Parlez"]
     var whisper = WhisperConfig()
     var summarizer = SummarizerConfig()
     var speakers = SpeakersConfig()
@@ -234,11 +234,11 @@ struct Config: Codable {
     /// The checkout the app was built from. Written into the bundle at build time so an installed copy,
     /// launched at login with no useful working directory, can still find the model.
     static var rootDirectory: URL {
-        if let p = Bundle.main.object(forInfoDictionaryKey: "ParleyRootPath") as? String, !p.isEmpty,
+        if let p = Bundle.main.object(forInfoDictionaryKey: "ParlezRootPath") as? String, !p.isEmpty,
            FileManager.default.fileExists(atPath: p) {
             return URL(fileURLWithPath: p, isDirectory: true)
         }
-        if let p = ProcessInfo.processInfo.environment["PARLEY_ROOT"], !p.isEmpty {
+        if let p = ProcessInfo.processInfo.environment["PARLEZ_ROOT"], !p.isEmpty {
             return URL(fileURLWithPath: p, isDirectory: true)
         }
         // Fallback for a bare executable in build/: the checkout is its parent.

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Saved voices: name once, recognise in every later call. Stored in ~/.config/parley/voiceprints.json.
+/// Saved voices: name once, recognise in every later call. Stored in ~/.config/parlez/voiceprints.json.
 struct Voiceprint: Codable {
     var name: String
     var embedding: [Double]
@@ -65,7 +65,7 @@ func normalised(_ v: [Double]) -> [Double] {
 ///   stdout  {"embeddings": [[...], null, ...]}
 enum Embedder {
     static func embed(command: [String], wav: String, segments: [(Double, Double)], timeout: Double = 600) throws -> [[Double]?] {
-        guard let exe = command.first else { throw NSError(domain: "Parley", code: 10, userInfo: [NSLocalizedDescriptionKey: "Empty embedder command"]) }
+        guard let exe = command.first else { throw NSError(domain: "Parlez", code: 10, userInfo: [NSLocalizedDescriptionKey: "Empty embedder command"]) }
         let proc = Process()
         let path = exe.hasPrefix("/") || exe.hasPrefix("~") ? exe.expandingTilde : (resolve(exe) ?? exe)
         proc.executableURL = URL(fileURLWithPath: path)
@@ -80,13 +80,13 @@ enum Embedder {
         let group = DispatchGroup()
         group.enter(); DispatchQueue.global().async { outData = stdout.fileHandleForReading.readDataToEndOfFile(); group.leave() }
         group.enter(); DispatchQueue.global().async { errData = stderr.fileHandleForReading.readDataToEndOfFile(); group.leave() }
-        if group.wait(timeout: .now() + timeout) == .timedOut { proc.terminate(); throw NSError(domain: "Parley", code: 11, userInfo: [NSLocalizedDescriptionKey: "Embedder timed out"]) }
+        if group.wait(timeout: .now() + timeout) == .timedOut { proc.terminate(); throw NSError(domain: "Parlez", code: 11, userInfo: [NSLocalizedDescriptionKey: "Embedder timed out"]) }
         proc.waitUntilExit()
         guard proc.terminationStatus == 0 else {
-            throw NSError(domain: "Parley", code: 12, userInfo: [NSLocalizedDescriptionKey: "Embedder exited \(proc.terminationStatus): \(String(data: errData, encoding: .utf8) ?? "")"])
+            throw NSError(domain: "Parlez", code: 12, userInfo: [NSLocalizedDescriptionKey: "Embedder exited \(proc.terminationStatus): \(String(data: errData, encoding: .utf8) ?? "")"])
         }
         guard let json = try JSONSerialization.jsonObject(with: outData) as? [String: Any], let list = json["embeddings"] as? [Any] else {
-            throw NSError(domain: "Parley", code: 13, userInfo: [NSLocalizedDescriptionKey: "Embedder returned no embeddings"])
+            throw NSError(domain: "Parlez", code: 13, userInfo: [NSLocalizedDescriptionKey: "Embedder returned no embeddings"])
         }
         return list.map { ($0 as? [NSNumber])?.map { $0.doubleValue } }
     }

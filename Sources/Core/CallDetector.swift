@@ -79,7 +79,7 @@ final class CallDetector {
         return false
     }
 
-    private func isParley(_ pid: pid_t) -> Bool {
+    private func isParlez(_ pid: pid_t) -> Bool {
         if pid == getpid() { return true }
         guard let own = Bundle.main.bundleIdentifier else { return false }
         return NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == own
@@ -97,9 +97,9 @@ final class CallDetector {
             detected = DetectedCall(app: app, pid: c.pid, reason: "assertion '\(c.name)'")
             break
         }
-        // Signals 1 + 2. A mic held only by Parley itself (a --selftest, a second copy of the app)
+        // Signals 1 + 2. A mic held only by Parlez itself (a --selftest, a second copy of the app)
         // is not a call; when coreaudiod names no holder at all we cannot tell and trust the device.
-        let inputByOthers = s.inputRunning && (s.micUsers.isEmpty || !s.micUsers.allSatisfy(isParley))
+        let inputByOthers = s.inputRunning && (s.micUsers.isEmpty || !s.micUsers.allSatisfy(isParlez))
         if detected == nil, inputByOthers, let (app, pid) = s.apps.first {
             // Prefer the watched app that coreaudiod says owns an audio context.
             let audioPIDs = PowerAssertions.audioClientPIDs(PowerAssertions.snapshot())
@@ -111,13 +111,13 @@ final class CallDetector {
             // Only watch for the end: the app gone, or no audio and no assertion.
             let appStillRunning = NSRunningApplication(processIdentifier: active.pid) != nil
                 || s.apps.contains(where: { $0.0.bundleID == active.app.bundleID })
-            // Signal 1 is blind here: Parley's own capture keeps the input device "running" for as
+            // Signal 1 is blind here: Parlez's own capture keeps the input device "running" for as
             // long as the recording lasts. Ask coreaudiod who holds a microphone context instead and
-            // look for the call's app among them. Parley is in that list whenever its mic engine is
+            // look for the call's app among them. Parlez is in that list whenever its mic engine is
             // up, so when it is missing the OS is not reporting resources and the device flag is all
             // there is.
-            let others = s.micUsers.filter { !isParley($0) }
-            let appUsesMic = s.micUsers.contains(where: isParley)
+            let others = s.micUsers.filter { !isParlez($0) }
+            let appUsesMic = s.micUsers.contains(where: isParlez)
                 ? others.contains(where: { process($0, belongsTo: active) })
                 : s.inputRunning
             let stillLive = appStillRunning && (appUsesMic || !s.callAssertions.isEmpty)

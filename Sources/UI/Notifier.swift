@@ -7,8 +7,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     enum Response { case primary, open, dismiss }
 
     enum Kind: String {
-        case speakers = "parley.speakers"
-        case filing = "parley.filing"
+        case speakers = "parlez.speakers"
+        case filing = "parlez.filing"
     }
 
     private var handlers: [String: (Response) -> Void] = [:]
@@ -17,7 +17,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     /// the notification was about. The notification stays in Notification Center until then.
     var onLateAnswer: ((Kind, String, Response) -> Void)?
 
-    /// UNUserNotificationCenter traps without a bundle (a bare build/Parley binary).
+    /// UNUserNotificationCenter traps without a bundle (a bare build/Parlez binary).
     private var center: UNUserNotificationCenter? {
         Bundle.main.bundleIdentifier == nil ? nil : UNUserNotificationCenter.current()
     }
@@ -37,7 +37,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             intentIdentifiers: [], options: .customDismissAction)
         center.setNotificationCategories([speakers, filing])
         center.requestAuthorization(options: [.alert, .sound]) { ok, error in
-            if !ok { Log.warn("Notifications not allowed\(error.map { ": \($0.localizedDescription)" } ?? ""); Parley will open its panels directly"); return }
+            if !ok { Log.warn("Notifications not allowed\(error.map { ": \($0.localizedDescription)" } ?? ""); Parlez will open its panels directly"); return }
             center.getNotificationSettings { settings in
                 // Banners leave the screen after a few seconds; Alerts stay until answered.
                 if settings.alertStyle != .alert { Log.info("Notification style is \(settings.alertStyle == .banner ? "Banners" : "None"); Alerts keep the questions on screen") }

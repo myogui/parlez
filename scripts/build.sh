@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 ROOT="$PWD"
 WC="$ROOT/vendor/whisper.cpp"
 OUT="$ROOT/build"
-APP="$OUT/Parley.app"
+APP="$OUT/Parlez.app"
 mkdir -p "$OUT"
 
 for lib in "$WC/build/src/libwhisper.a" "$WC/build/ggml/src/libggml.a"; do
@@ -16,11 +16,11 @@ SOURCES=(${(f)"$(find Sources -name '*.swift' | sort)"})
 
 echo "== swiftc =="
 # A stale binary must not pass the check below when the compile fails.
-rm -f "$OUT/Parley"
+rm -f "$OUT/Parlez"
 swiftc "${SOURCES[@]}" \
-  -o "$OUT/Parley" \
+  -o "$OUT/Parlez" \
   -O -swift-version 5 \
-  -module-name Parley \
+  -module-name Parlez \
   -target arm64-apple-macosx14.2 \
   -import-objc-header Sources/Transcribe/whisper-bridge.h \
   -I "$WC/include" -I "$WC/ggml/include" \
@@ -29,14 +29,14 @@ swiftc "${SOURCES[@]}" \
   -framework AppKit -framework AVFoundation -framework CoreAudio -framework AudioToolbox \
   -framework IOKit -framework UserNotifications -framework Metal -framework MetalKit -framework Accelerate -framework Foundation \
   -Xlinker -no_warn_duplicate_libraries 2>&1 | grep -v '^$' || true
-[[ -x "$OUT/Parley" ]] || { echo "Build failed"; exit 1; }
+[[ -x "$OUT/Parlez" ]] || { echo "Build failed"; exit 1; }
 
 echo "== bundle =="
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$OUT/Parley" "$APP/Contents/MacOS/Parley"
+cp "$OUT/Parlez" "$APP/Contents/MacOS/Parlez"
 # The checkout path goes into the bundle so an installed copy finds the model without copying 574 MB.
 sed "s|@ROOT@|$ROOT|g" scripts/Info.plist > "$APP/Contents/Info.plist"
 echo -n 'APPL????' > "$APP/Contents/PkgInfo"
-codesign --force --sign - --identifier com.parley.app "$APP" 2>&1 | grep -v 'replacing existing signature' || true
+codesign --force --sign - --identifier com.parlez.app "$APP" 2>&1 | grep -v 'replacing existing signature' || true
 echo "Built $APP"

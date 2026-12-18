@@ -5,7 +5,7 @@ import Foundation
 final class Pipeline {
     var config: Config
     let store = VoiceprintStore()
-    private let queue = DispatchQueue(label: "parley.pipeline", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "parlez.pipeline", qos: .userInitiated)
     private var model: WhisperModel?
     private var idleTimer: DispatchWorkItem?
 
@@ -114,7 +114,7 @@ final class Pipeline {
         report(session, session.summary == nil && Summarizer(config: config.summarizer).isEnabled ? "Transcript ready, no summary: \(name)" : "Note ready: \(name)")
     }
 
-    /// Merges the summary into the vault. A failure here is logged, not fatal: the Parley note exists.
+    /// Merges the summary into the vault. A failure here is logged, not fatal: the Parlez note exists.
     private func fileToVault(_ session: Session) {
         guard config.vault.isUsable, let summary = session.summary, !summary.isEmpty else { return }
         report(session, "Filing into vault")
@@ -209,7 +209,7 @@ final class Pipeline {
             try writeNote(session, segments: segments, summary: r.body, status: "")
         } catch {
             Log.error("Summary failed: \(error.localizedDescription)")
-            try? writeNote(session, segments: segments, summary: nil, status: "Summary failed: \(error.localizedDescription). Fix the summariser, then pick \"Retry Missing Summaries\" from the Parley menu or run Parley --summarize on the recording folder.")
+            try? writeNote(session, segments: segments, summary: nil, status: "Summary failed: \(error.localizedDescription). Fix the summariser, then pick \"Retry Missing Summaries\" from the Parlez menu or run Parlez --summarize on the recording folder.")
         }
     }
 }

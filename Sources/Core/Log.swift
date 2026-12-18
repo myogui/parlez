@@ -4,12 +4,12 @@ import Foundation
 enum Log {
     static let directory: URL = {
         let dir = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".config/parley", isDirectory: true)
+            .appendingPathComponent(".config/parlez", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }()
-    static let fileURL = directory.appendingPathComponent("parley.log")
-    private static let queue = DispatchQueue(label: "parley.log")
+    static let fileURL = directory.appendingPathComponent("parlez.log")
+    private static let queue = DispatchQueue(label: "parlez.log")
     private static let formatter: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd HH:mm:ss"

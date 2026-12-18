@@ -9,16 +9,16 @@ final class WhisperModel {
 
     init(modelPath: String) throws {
         guard FileManager.default.fileExists(atPath: modelPath) else {
-            throw NSError(domain: "Parley", code: 1, userInfo: [NSLocalizedDescriptionKey: "Whisper model not found at \(modelPath). Run bootstrap.sh."])
+            throw NSError(domain: "Parlez", code: 1, userInfo: [NSLocalizedDescriptionKey: "Whisper model not found at \(modelPath). Run bootstrap.sh."])
         }
-        if ProcessInfo.processInfo.environment["PARLEY_WHISPER_LOG"] == nil {
+        if ProcessInfo.processInfo.environment["PARLEZ_WHISPER_LOG"] == nil {
             whisper_log_set({ _, _, _ in }, nil)   // whisper's own logging is noisy; failures surface as nil results
         }
         var cp = whisper_context_default_params()
         cp.use_gpu = true
         cp.flash_attn = true
         guard let c = whisper_init_from_file_with_params_no_state(modelPath, cp) else {
-            throw NSError(domain: "Parley", code: 2, userInfo: [NSLocalizedDescriptionKey: "Failed to load whisper model \(modelPath)"])
+            throw NSError(domain: "Parlez", code: 2, userInfo: [NSLocalizedDescriptionKey: "Failed to load whisper model \(modelPath)"])
         }
         ctx = c
         path = modelPath

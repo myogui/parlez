@@ -22,7 +22,7 @@ final class LiveTranscriber {
     }
 
     private let config: Config
-    private let queue = DispatchQueue(label: "parley.live", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "parlez.live", qos: .userInitiated)
     private var timer: DispatchSourceTimer?
     private var model: WhisperModel?
     private var tracks: [Track] = []
@@ -86,7 +86,7 @@ final class LiveTranscriber {
 
     /// Runs over a finished recording as if it were live, chunk after chunk, for testing.
     func replay(session: Session, mic: Bool) throws -> URL {
-        var result: Result<URL, Error> = .failure(NSError(domain: "Parley", code: 9))
+        var result: Result<URL, Error> = .failure(NSError(domain: "Parlez", code: 9))
         queue.sync {
             do {
                 try open(session: session, mic: mic)

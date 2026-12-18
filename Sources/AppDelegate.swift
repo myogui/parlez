@@ -35,7 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Log.echoToStderr = isatty(STDERR_FILENO) != 0
-        Log.info("Parley starting (model: \(config.resolvedModelPath))")
+        Log.info("Parlez starting (model: \(config.resolvedModelPath))")
         try? FileManager.default.createDirectory(at: config.recordingsURL, withIntermediateDirectories: true)
         try? FileManager.default.createDirectory(at: config.notesURL, withIntermediateDirectories: true)
 
@@ -72,7 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // A late "Name Voices…" reruns the meeting with the user at the screen: open the panel straight away.
             if self.askDirectly.contains(session.id) { present(); return }
             self.notifier.ask(.speakers, session: session, title: "\(n) unknown voice\(n == 1 ? "" : "s") on the \(session.appName) call",
-                              body: "Name them so Parley recognises them next time.", expiry: 14 * 60) { response in
+                              body: "Name them so Parlez recognises them next time.", expiry: 14 * 60) { response in
                 if response == .open { present() } else { done([:]) }
             }
         }
@@ -130,7 +130,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func buildMenu() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "waveform.circle", accessibilityDescription: "Parley")
+        statusItem.button?.image = NSImage(systemSymbolName: "waveform.circle", accessibilityDescription: "Parlez")
         let menu = NSMenu()
         statusMenuItem.isEnabled = false
         menu.addItem(statusMenuItem)
@@ -155,7 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(NSMenuItem(title: "Edit Config…", action: #selector(openConfig), keyEquivalent: ","))
         menu.addItem(NSMenuItem(title: "Show Log", action: #selector(openLog), keyEquivalent: ""))
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Quit Parley", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        menu.addItem(NSMenuItem(title: "Quit Parlez", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         statusItem.menu = menu
         refreshMenu()
     }
@@ -176,7 +176,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             statusMenuItem.title = pipelineStatus.isEmpty ? (detector?.status ?? "Idle") : pipelineStatus
             recordItem.title = "Start Recording"
             recordOutputItem.isHidden = false
-            statusItem.button?.image = NSImage(systemSymbolName: pipelineStatus.isEmpty ? "waveform.circle" : "waveform.circle.fill", accessibilityDescription: "Parley")
+            statusItem.button?.image = NSImage(systemSymbolName: pipelineStatus.isEmpty ? "waveform.circle" : "waveform.circle.fill", accessibilityDescription: "Parlez")
             statusItem.button?.contentTintColor = nil
         }
     }
@@ -301,7 +301,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Both toggles write straight to config.json so the choice survives a relaunch and a "Reload Config".
     @objc private func toggleAutoRecord() {
         config.autoRecord.toggle(); config.save(); detector.config = config; pipeline.config = config
-        actions.toast(config.autoRecord ? "Calls will be recorded without asking" : "Parley will ask before recording")
+        actions.toast(config.autoRecord ? "Calls will be recorded without asking" : "Parlez will ask before recording")
         refreshMenu()
     }
     @objc private func toggleAutoStop() {

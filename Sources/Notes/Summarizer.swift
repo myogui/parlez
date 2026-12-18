@@ -154,7 +154,7 @@ final class Summarizer {
         switch config.backend {
         case "ollama": return try runOllama(prompt)
         case "command": return try runCommand(prompt)
-        default: throw NSError(domain: "Parley", code: 20, userInfo: [NSLocalizedDescriptionKey: "Summariser disabled"])
+        default: throw NSError(domain: "Parlez", code: 20, userInfo: [NSLocalizedDescriptionKey: "Summariser disabled"])
         }
     }
 
@@ -182,20 +182,20 @@ final class Summarizer {
             data = d; error = e; status = (r as? HTTPURLResponse)?.statusCode ?? 0; sem.signal()
         }
         task.resume()
-        if sem.wait(timeout: .now() + config.timeoutSeconds + 5) == .timedOut { task.cancel(); throw NSError(domain: "Parley", code: 21, userInfo: [NSLocalizedDescriptionKey: "ollama timed out"]) }
-        if let error { throw NSError(domain: "Parley", code: 22, userInfo: [NSLocalizedDescriptionKey: "ollama unreachable at \(config.endpoint): \(error.localizedDescription)"]) }
+        if sem.wait(timeout: .now() + config.timeoutSeconds + 5) == .timedOut { task.cancel(); throw NSError(domain: "Parlez", code: 21, userInfo: [NSLocalizedDescriptionKey: "ollama timed out"]) }
+        if let error { throw NSError(domain: "Parlez", code: 22, userInfo: [NSLocalizedDescriptionKey: "ollama unreachable at \(config.endpoint): \(error.localizedDescription)"]) }
         guard let data, let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw NSError(domain: "Parley", code: 23, userInfo: [NSLocalizedDescriptionKey: "ollama returned no JSON (HTTP \(status))"])
+            throw NSError(domain: "Parlez", code: 23, userInfo: [NSLocalizedDescriptionKey: "ollama returned no JSON (HTTP \(status))"])
         }
-        if let err = json["error"] as? String { throw NSError(domain: "Parley", code: 24, userInfo: [NSLocalizedDescriptionKey: "ollama: \(err)"]) }
+        if let err = json["error"] as? String { throw NSError(domain: "Parlez", code: 24, userInfo: [NSLocalizedDescriptionKey: "ollama: \(err)"]) }
         guard let msg = json["message"] as? [String: Any], let content = msg["content"] as? String else {
-            throw NSError(domain: "Parley", code: 25, userInfo: [NSLocalizedDescriptionKey: "ollama response had no message (HTTP \(status))"])
+            throw NSError(domain: "Parlez", code: 25, userInfo: [NSLocalizedDescriptionKey: "ollama response had no message (HTTP \(status))"])
         }
         return content
     }
 
     private func runCommand(_ prompt: String) throws -> String {
-        guard let exe = config.command.first else { throw NSError(domain: "Parley", code: 26, userInfo: [NSLocalizedDescriptionKey: "Empty summariser command"]) }
+        guard let exe = config.command.first else { throw NSError(domain: "Parlez", code: 26, userInfo: [NSLocalizedDescriptionKey: "Empty summariser command"]) }
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: exe.hasPrefix("/") ? exe : (Embedder.resolve(exe) ?? exe))
         let usesPlaceholder = config.command.contains { $0.contains("{prompt}") }
@@ -208,9 +208,9 @@ final class Summarizer {
         var out = Data()
         let group = DispatchGroup(); group.enter()
         DispatchQueue.global().async { out = stdout.fileHandleForReading.readDataToEndOfFile(); group.leave() }
-        if group.wait(timeout: .now() + config.timeoutSeconds) == .timedOut { proc.terminate(); throw NSError(domain: "Parley", code: 27, userInfo: [NSLocalizedDescriptionKey: "Summariser command timed out"]) }
+        if group.wait(timeout: .now() + config.timeoutSeconds) == .timedOut { proc.terminate(); throw NSError(domain: "Parlez", code: 27, userInfo: [NSLocalizedDescriptionKey: "Summariser command timed out"]) }
         proc.waitUntilExit()
-        guard proc.terminationStatus == 0 else { throw NSError(domain: "Parley", code: 28, userInfo: [NSLocalizedDescriptionKey: "Summariser command exited \(proc.terminationStatus)"]) }
+        guard proc.terminationStatus == 0 else { throw NSError(domain: "Parlez", code: 28, userInfo: [NSLocalizedDescriptionKey: "Summariser command exited \(proc.terminationStatus)"]) }
         return String(data: out, encoding: .utf8) ?? ""
     }
 

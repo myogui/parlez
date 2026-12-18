@@ -6,21 +6,21 @@ let args = Array(CommandLine.arguments.dropFirst())
 
 func usage() -> Never {
     print("""
-    Parley — local meeting recorder
+    Parlez — local meeting recorder
 
-      Parley                           menu bar app
-      Parley --selftest [seconds]      record both tracks briefly, report peak levels
-      Parley --taptest <file.wav> [--all]  play a file through afplay, tap it (or all output), compare
-      Parley --transcribe <file.wav>   transcribe any wav
-      Parley --process <folder>        redo everything from the audio
-      Parley --import <file|folder>    transcribe a recording made elsewhere (a phone): a file, or a folder holding one
-      Parley --summarize <folder>      redo just the summary
-      Parley --identify <folder>       redo speaker identification and the summary
-      Parley --file <folder>           redo just the filing into the vault
-      Parley --live <folder>           replay a recording through the live transcript, chunk by chunk
-      Parley --check                   is the summariser backend (ollama) reachable, and what to do if not
-      Parley --overlay [seconds]       preview the recording capsule
-      Parley --endtest                 record with a watched app idle, check the detector sees the call end
+      Parlez                           menu bar app
+      Parlez --selftest [seconds]      record both tracks briefly, report peak levels
+      Parlez --taptest <file.wav> [--all]  play a file through afplay, tap it (or all output), compare
+      Parlez --transcribe <file.wav>   transcribe any wav
+      Parlez --process <folder>        redo everything from the audio
+      Parlez --import <file|folder>    transcribe a recording made elsewhere (a phone): a file, or a folder holding one
+      Parlez --summarize <folder>      redo just the summary
+      Parlez --identify <folder>       redo speaker identification and the summary
+      Parlez --file <folder>           redo just the filing into the vault
+      Parlez --live <folder>           replay a recording through the live transcript, chunk by chunk
+      Parlez --check                   is the summariser backend (ollama) reachable, and what to do if not
+      Parlez --overlay [seconds]       preview the recording capsule
+      Parlez --endtest                 record with a watched app idle, check the detector sees the call end
     """)
     exit(2)
 }
@@ -117,7 +117,7 @@ func selfTest(seconds: Double) {
     print("Watched apps running: \(signals.apps.map { "\($0.0.name) (\($0.1))" })")
     print("Call assertions: \(signals.callAssertions.map { $0.name })")
     let bundle = signals.apps.first?.0.bundleID ?? ""
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("parley-selftest-\(UUID().uuidString)")
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("parlez-selftest-\(UUID().uuidString)")
     try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let session = Session(appName: signals.apps.first?.0.name ?? "Selftest", bundleID: bundle, recordingsRoot: dir)
     print("Recording \(Int(seconds))s to \(session.directory) (tap over '\(bundle.isEmpty ? "nothing: no watched app running" : bundle)')")
@@ -143,7 +143,7 @@ func selfTest(seconds: Double) {
 }
 
 /// Records while a watched app is open but not in a call, and checks the detector reports the call
-/// over within `callEndSeconds`. This is the auto-stop path. Parley's own microphone capture keeps
+/// over within `callEndSeconds`. This is the auto-stop path. Parlez's own microphone capture keeps
 /// the input device "running", which once made the detector think every call lasted until the app quit.
 func endTest() {
     let config = Config.load()
@@ -152,7 +152,7 @@ func endTest() {
     guard let (app, pid) = signals.apps.first else { print("Open a watched app first (Teams, Zoom, ...), not in a call"); exit(1) }
     guard signals.callAssertions.isEmpty else { print("A call is in progress (\(signals.callAssertions.map { $0.name })); this test needs the app idle"); exit(1) }
     print("Mic users before recording: \(signals.micUsers.sorted()) (this process is \(getpid()))")
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("parley-endtest-\(UUID().uuidString)")
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("parlez-endtest-\(UUID().uuidString)")
     try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let session = Session(appName: app.name, bundleID: app.bundleID, recordingsRoot: dir)
     let recorder = Recorder()
@@ -193,7 +193,7 @@ func tapTest(file: String, all: Bool = false) {
     guard let source = try? WavReader.read(path) else { print("Cannot read \(path)"); exit(1) }
     let sourceSeconds = Double(source.count) / kTargetSampleRate
     let sourceAudible = audibleSeconds(source)
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("parley-taptest-\(UUID().uuidString)")
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("parlez-taptest-\(UUID().uuidString)")
     try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let outURL = dir.appendingPathComponent("tap.wav")
 

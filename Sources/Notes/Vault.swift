@@ -153,7 +153,7 @@ final class Vault {
     @discardableResult
     func file(session: Session, choice: Choice) throws -> String {
         guard let summary = session.summary, !summary.isEmpty else {
-            throw NSError(domain: "Parley", code: 40, userInfo: [NSLocalizedDescriptionKey: "No summary to file"])
+            throw NSError(domain: "Parlez", code: 40, userInfo: [NSLocalizedDescriptionKey: "No summary to file"])
         }
         let fm = FileManager.default
         let month = monthURL(for: session.startedAt)
@@ -206,12 +206,12 @@ final class Vault {
         return target.path
     }
 
-    /// Moves Parley's own note (summary plus full transcript) into the vault; returns its title.
+    /// Moves Parlez's own note (summary plus full transcript) into the vault; returns its title.
     private func moveTranscript(session: Session) throws -> String {
         let fm = FileManager.default
         try fm.createDirectory(at: config.transcriptsURL, withIntermediateDirectories: true)
         guard let source = session.notePath, fm.fileExists(atPath: source) else {
-            throw NSError(domain: "Parley", code: 41, userInfo: [NSLocalizedDescriptionKey: "Transcript note missing at \(session.notePath ?? "?")"])
+            throw NSError(domain: "Parlez", code: 41, userInfo: [NSLocalizedDescriptionKey: "Transcript note missing at \(session.notePath ?? "?")"])
         }
         let base = URL(fileURLWithPath: source).deletingPathExtension().lastPathComponent
         let title = base.hasSuffix(" transcript") ? base : base + " transcript"

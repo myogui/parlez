@@ -65,7 +65,7 @@ enum PowerAssertions {
     }
 
     /// PIDs that coreaudiod says hold an input (microphone) context. The device-level "running
-    /// somewhere" flag cannot tell Parley's own capture from the call's; this can.
+    /// somewhere" flag cannot tell Parlez's own capture from the call's; this can.
     static func microphoneUserPIDs(_ snapshot: [PowerAssertion]) -> Set<pid_t> {
         var pids = Set<pid_t>()
         for a in snapshot where a.resources.contains("audio-in") {

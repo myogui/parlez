@@ -25,12 +25,12 @@ final class SpeakerNamingPanel: NSObject {
         win.isReleasedWhenClosed = false
         let v = win.contentView!
 
-        let intro = NSTextField(wrappingLabelWithString: "\(session.appName), \(MarkdownWriter.dateString(session.startedAt)). Name the voices you recognise; Parley remembers them for next time. Leave blank to skip.")
+        let intro = NSTextField(wrappingLabelWithString: "\(session.appName), \(MarkdownWriter.dateString(session.startedAt)). Name the voices you recognise; Parlez remembers them for next time. Leave blank to skip.")
         intro.font = .systemFont(ofSize: 12); intro.textColor = .secondaryLabelColor
         intro.frame = NSRect(x: 16, y: h - 56, width: w - 32, height: 44)
         v.addSubview(intro)
 
-        clipDir = FileManager.default.temporaryDirectory.appendingPathComponent("parley-clips-\(UUID().uuidString)")
+        clipDir = FileManager.default.temporaryDirectory.appendingPathComponent("parlez-clips-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: clipDir!, withIntermediateDirectories: true)
         let callSamples = (try? WavReader.read(session.callPath)) ?? []
 

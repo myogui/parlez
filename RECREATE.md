@@ -1,4 +1,4 @@
-# Prompt: build Parley from scratch
+# Prompt: build Parlez from scratch
 
 Paste everything below the line into a fresh session.
 
@@ -8,7 +8,7 @@ skips that section will reproduce all of them.
 
 ---
 
-Build me a macOS meeting recorder called Parley. It runs entirely on my machine. No cloud, no
+Build me a macOS meeting recorder called Parlez. It runs entirely on my machine. No cloud, no
 subscription, no bot joining the call.
 
 It notices when a call starts, records my microphone and the call audio as two separate tracks,
@@ -88,7 +88,7 @@ enough, because only a conferencing app names an assertion that way.
 `AssertionOnBehalfOfPID`. That is the only way macOS tells you which process is using the
 microphone. Use it to attribute audio to an app.
 
-Signal 1 is useless for deciding that a call has ended, because the recorder's own microphone capture keeps the input device "running" for the whole recording. With it, a call lasts until the app quits. Instead read `ResourcesUsed` on the coreaudiod assertions: an entry of `audio-in` names a process holding a microphone context. The call is live while one of those belongs to the call's app, either by a bundle id prefixed with the app's (Teams records in `com.microsoft.teams2.modulehost`) or by a parent chain that reaches the app's pid, or while a call assertion exists. The recorder itself appears in that list whenever its mic engine is up, which doubles as a check that the OS reports resources at all; when it does not, fall back to the device flag. `Parley --endtest` exercises this path without a call. The same list guards detection: a microphone held only by Parley processes (a `--selftest`, a second copy of the app) must not start a recording in a copy that is watching, or the stray recording then never ends.
+Signal 1 is useless for deciding that a call has ended, because the recorder's own microphone capture keeps the input device "running" for the whole recording. With it, a call lasts until the app quits. Instead read `ResourcesUsed` on the coreaudiod assertions: an entry of `audio-in` names a process holding a microphone context. The call is live while one of those belongs to the call's app, either by a bundle id prefixed with the app's (Teams records in `com.microsoft.teams2.modulehost`) or by a parent chain that reaches the app's pid, or while a call assertion exists. The recorder itself appears in that list whenever its mic engine is up, which doubles as a check that the OS reports resources at all; when it does not, fall back to the device flag. `Parlez --endtest` exercises this path without a call. The same list guards detection: a microphone held only by Parlez processes (a `--selftest`, a second copy of the app) must not start a recording in a copy that is watching, or the stray recording then never ends.
 
 ## Traps
 
@@ -264,7 +264,7 @@ The app is ad-hoc signed, so every rebuild is a new app to macOS and permissions
 
 ## Settings
 
-`~/.config/parley/config.json`, created on first launch, reloadable from the menu.
+`~/.config/parlez/config.json`, created on first launch, reloadable from the menu.
 
 | Key | Default |
 |---|---|
@@ -274,7 +274,7 @@ The app is ad-hoc signed, so every rebuild is a new app to macOS and permissions
 | `showOverlay` | `true` |
 | `minimumCallSeconds` | `45` |
 | `keepAudio` | `true` |
-| `notesDirectory` | `~/Documents/Parley` |
+| `notesDirectory` | `~/Documents/Parlez` |
 | `whisper.modelPath` | `models/ggml-large-v3-turbo-q5_0.bin` |
 | `whisper.language` | `auto` |
 | `whisper.multilingual` | `true` |
@@ -289,7 +289,7 @@ The app is ad-hoc signed, so every rebuild is a new app to macOS and permissions
 | `vault.askBeforeFiling` | `true`, shows the panel; `false` files into the preselected note |
 | `live.enabled` | `false`; a menu toggle ("Live Transcript") |
 | `live.intervalSeconds` | `20` |
-| `live.directory` | `~/Documents/Parley/Live` |
+| `live.directory` | `~/Documents/Parlez/Live` |
 | `live.modelPath` | empty, which uses `whisper.modelPath` |
 
 ### Live transcript
@@ -322,7 +322,7 @@ With `live.enabled`, `LiveTranscriber` follows the recording while it runs, for 
 Right, let's do the RCA.
 ```
 
-Audio and the raw segment list stay in `~/Documents/Parley/Recordings/<session>/`.
+Audio and the raw segment list stay in `~/Documents/Parlez/Recordings/<session>/`.
 
 ## Speaker identification
 
@@ -344,16 +344,16 @@ The sample played for an unknown voice must be trimmed to what is audible. Whisp
 ## CLI
 
 ```
-Parley --selftest [seconds]      record both tracks briefly, report peak levels
-Parley --taptest <file.wav>      play a file through afplay, tap it, compare
-Parley --transcribe <file.wav>   transcribe any 16 kHz mono wav
-Parley --process <folder>        redo everything from the audio
-Parley --summarize <folder>      redo just the summary
-Parley --identify <folder>       redo speaker identification and the summary
-Parley --file <folder>           redo just the filing into the vault
-Parley --live <folder>           replay a recording through the live transcript, chunk by chunk
-Parley --overlay [seconds]       preview the recording capsule
-Parley --endtest                 record with a watched app idle, check the detector sees the call end
+Parlez --selftest [seconds]      record both tracks briefly, report peak levels
+Parlez --taptest <file.wav>      play a file through afplay, tap it, compare
+Parlez --transcribe <file.wav>   transcribe any 16 kHz mono wav
+Parlez --process <folder>        redo everything from the audio
+Parlez --summarize <folder>      redo just the summary
+Parlez --identify <folder>       redo speaker identification and the summary
+Parlez --file <folder>           redo just the filing into the vault
+Parlez --live <folder>           replay a recording through the live transcript, chunk by chunk
+Parlez --overlay [seconds]       preview the recording capsule
+Parlez --endtest                 record with a watched app idle, check the detector sees the call end
 ```
 
 ## What to verify before trusting it
